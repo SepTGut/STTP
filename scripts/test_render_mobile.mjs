@@ -134,3 +134,4 @@ fs.mkdirSync(scratchDir, { recursive: true });
 const outPath = path.join(scratchDir, 'rendered_mobile.html');
 fs.writeFileSync(outPath, rendered, 'utf8');
 console.log('✓ Rendered MobileUpload preview to:', outPath);
+

@@ -500,9 +500,9 @@
   </div>
 
   <script>
-    var UPLOAD_TOKEN = <?= JSON.stringify(token || "") ?>;
-    var INITIAL_NO = <?= JSON.stringify(initialNo || "") ?>;
-    var INITIAL_TAHUN = <?= JSON.stringify(initialTahun || "") ?>;
+    var UPLOAD_TOKEN = String(<?!= JSON.stringify(token || "") ?>).replace(/^["']+|["']+$/g, "").trim();
+    var INITIAL_NO = String(<?!= JSON.stringify(initialNo || "") ?>).replace(/^["']+|["']+$/g, "").trim();
+    var INITIAL_TAHUN = String(<?!= JSON.stringify(initialTahun || "") ?>).replace(/^["']+|["']+$/g, "").trim();
 
     var allSttpItems = [];
     var selectedSttp = null;
@@ -794,3 +794,4 @@
 </body>
 
 </html>
+

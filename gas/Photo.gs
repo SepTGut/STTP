@@ -8,6 +8,7 @@
 
 var STTPP_PHOTO_TOKEN_PROP_KEY = "STTPP_PHOTO_TOKEN";
 var STTPP_WEBAPP_URL_PROP_KEY = "STTPP_WEBAPP_URL";
+var STTPP_DEFAULT_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbyqlj_fBmOsjS_laYNAknIFU68ASIEAbCGsId4fnTLBMSqcaijzy9wE-qcFNzyGgJq8/exec";
 var STTPP_MAX_PRINT_PHOTOS = 4;
 var STTPP_MAX_UPLOAD_BATCH = 6;
 var STTPP_MAX_PHOTO_BYTES = 8 * 1024 * 1024; // 8 MB max per image
@@ -205,9 +206,13 @@ function getOrCreatePhotoToken_() {
   return String(token).trim();
 }
 
+function sanitizePhotoToken_(raw) {
+  return String(raw || "").replace(/^["'\\]+|["'\\]+$/g, "").trim();
+}
+
 function assertPhotoToken_(k) {
   var expected = getOrCreatePhotoToken_();
-  var provided = String(k || "").trim();
+  var provided = sanitizePhotoToken_(k);
   if (!provided || provided !== expected) {
     throw new Error("Link kamera tidak valid atau telah di-reset. Silakan scan QR / minta link terbaru dari spreadsheet STTPP.");
   }
@@ -225,7 +230,7 @@ function getEffectiveWebAppBaseUrl_() {
       return String(serviceUrl).trim().split("?")[0];
     }
   } catch (e) { }
-  return "";
+  return STTPP_DEFAULT_WEBAPP_URL;
 }
 
 function getMobileUploadConfig() {
@@ -295,10 +300,14 @@ function openMobileUploadQrDialog() {
 
 function doGet(e) {
   var params = (e && e.parameter) ? e.parameter : {};
-  var providedKey = String(params.k || "").trim();
+  var providedKey = sanitizePhotoToken_(params.k);
   var expectedKey = getOrCreatePhotoToken_();
 
-  if (!providedKey || providedKey !== expectedKey) {
+  // If user opens the deployed /exec URL directly without ?k=..., default to expectedKey;
+  // only block if an explicit ?k=... parameter was passed that no longer matches expectedKey.
+  if (!providedKey) {
+    providedKey = expectedKey;
+  } else if (providedKey !== expectedKey) {
     var deniedHtml = '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>Link Kamera Tidak Valid</title>' +
@@ -314,9 +323,9 @@ function doGet(e) {
   }
 
   var template = HtmlService.createTemplateFromFile('MobileUpload');
-  template.token = providedKey;
-  template.initialNo = String(params.no || "").trim();
-  template.initialTahun = String(params.th || "").trim();
+  template.token = expectedKey;
+  template.initialNo = sanitizePhotoToken_(params.no);
+  template.initialTahun = sanitizePhotoToken_(params.th);
 
   return template.evaluate()
     .setTitle('📸 Kamera Dokumentasi STTPP - PT. Rekaindo Global Jasa')
@@ -783,3 +792,4 @@ function resolvePhotosForPrint_(refs, maxCount) {
 
   return resolved;
 }
+
