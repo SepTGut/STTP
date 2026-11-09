@@ -108,7 +108,13 @@ STTP/
   - Memecah data lama yang menumpuk banyak item dalam satu sel (`Alt+Enter` / `\n`) menjadi baris-baris item individual (`ITEM 1, 2, 3...`) sekaligus memisahkan Kode Material (`22B58...\tDeskripsi`) ke kolom `KODE MATERIAL`.
 - 🖨️ **Modul Cetak Fisik STTPP Presisi (`PrintSTTPP.html`)**:
   - Tata letak identik dengan formulir resmi **SURAT TANDA TERIMA PENYERAHAN PRODUK (STTPP)** PT. Rekaindo Global Jasa (Landscape, 15 baris per halaman, baris kosong otomatis hingga 15 baris, tanggal Bahasa Indonesia penuh, kolom `No. SJN` & `No. Kontrak` yang dapat diedit langsung di layar preview, serta 3 kolom tanda tangan `YANG MENYERAHKAN`, `MENGETAHUI`, dan `PENERIMA`).
-  - Kompatibel penuh: dapat mencetak baik baris yang sudah dipecah per item maupun baris lama yang masih berformat multiline (`Alt+Enter`).
+  - Kompatibel penuh: dapat mencetak baik baris yang sudah dipecah per item maupun baris yang sudah digabung menjadi 1 baris multiline (`\n`).
+- 📸 **Dokumentasi Foto Barang via Kamera HP Pekerja & Layar Cetak (`Photo.gs`, `MobileUpload.html`, `MobileQrDialog.html`)**:
+  - Pekerja gudang cukup men-scan QR Code dari menu **`⚡ Menu STTPP ➔ 📱 Link / QR Kamera HP Pekerja`** menggunakan kamera HP (tanpa perlu install aplikasi).
+  - Halaman mobile mengompresi foto secara otomatis di HP (`max 1600px` JPEG), menyimpannya ke folder Google Drive `Foto_STTPP/<tahun>`, dan menautkan link foto ke **Kolom U (`FOTO DOKUMENTASI`)** pada baris STTPP terkait.
+  - Saat STTPP dicetak, kolom **`KETERANGAN`** otomatis digabung (`rowspan="15"`) dan menampilkan foto dokumentasi secara berdampingan (hingga 4 foto) beserta catatan item di bawahnya.
+  - Staf kantor di PC juga dapat langsung menekan **`Ctrl+V`** (paste gambar) atau drag-and-drop foto ke layar pratinjau cetak lalu klik **`💾 Simpan Foto Baru ke Drive`**.
+  - Dilengkapi menu **`🔁 Reset Link Kamera`** untuk mengganti kunci rahasia link/QR sewaktu-waktu.
 
 ---
 

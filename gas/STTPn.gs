@@ -43,20 +43,26 @@ function getSttpSheet(ss) {
 }
 
 /**
- * Returns the column mapping for the sheet, dynamically supporting both:
+ * Returns the column mapping for the sheet, dynamically supporting:
+ * - 21-column Schema (with Col M = ITEM, Col N = KODE MATERIAL, Col U = FOTO DOKUMENTASI)
  * - 20-column Hybrid Schema (with Col M = ITEM, Col N = KODE MATERIAL)
  * - 18-column Legacy Schema (before migration, where Col M = DESKRIPSI BARANG)
  */
 function getSttpColumnSchema(sheet) {
   var hasItemAndKode = false;
+  var hasFotoCol = false;
   if (sheet) {
     try {
       var maxC = Math.max(sheet.getLastColumn(), 14);
-      var row1 = sheet.getRange(1, 1, 1, Math.min(maxC, 20)).getValues()[0];
+      var row1 = sheet.getRange(1, 1, 1, Math.min(maxC, 21)).getValues()[0];
       var col13Header = String(row1[12] || "").trim().toUpperCase();
       var col14Header = String(row1[13] || "").trim().toUpperCase();
+      var col21Header = row1.length >= 21 ? String(row1[20] || "").trim().toUpperCase() : "";
       if (col13Header === "ITEM" || col14Header.indexOf("KODE") !== -1) {
         hasItemAndKode = true;
+      }
+      if (col21Header.indexOf("FOTO") !== -1) {
+        hasFotoCol = true;
       }
     } catch (e) { }
   }
@@ -64,7 +70,7 @@ function getSttpColumnSchema(sheet) {
   if (hasItemAndKode) {
     return {
       isMigrated: true,
-      TOTAL_COLS: 20,
+      TOTAL_COLS: hasFotoCol ? 21 : 20,
       COL_NO: 1,            // A: No
       COL_TANGGAL: 2,       // B: TANGGAL
       COL_NO_TAHUN: 3,      // C: NO URUT TAHUN
@@ -84,7 +90,8 @@ function getSttpColumnSchema(sheet) {
       COL_QTY: 17,          // Q: QTY
       COL_TOTAL: 18,        // R: TOTAL
       COL_SATUAN: 19,       // S: SATUAN
-      COL_KETERANGAN: 20    // T: KETERANGAN
+      COL_KETERANGAN: 20,   // T: KETERANGAN
+      COL_FOTO: hasFotoCol ? 21 : 0 // U: FOTO DOKUMENTASI
     };
   }
 
@@ -110,7 +117,8 @@ function getSttpColumnSchema(sheet) {
     COL_QTY: 15,            // O: QTY
     COL_TOTAL: 16,          // P: TOTAL
     COL_SATUAN: 17,         // Q: SATUAN
-    COL_KETERANGAN: 18      // R: KETERANGAN
+    COL_KETERANGAN: 18,     // R: KETERANGAN
+    COL_FOTO: 0             // Not yet inserted
   };
 }
 
@@ -344,7 +352,9 @@ function parseRowIntoMaterialItems(rowArray, schema) {
   var rawKetLines = rawKetCell
     ? rawKetCell.split(/\r?\n/).map(function (s) {
         var t = s.trim();
-        return (t === "-" || t === "—") ? "" : t;
+        if (t === "-" || t === "—") return "";
+        if (typeof isPhotoUrlLine_ === "function" && isPhotoUrlLine_(t)) return "";
+        return t;
       })
     : [];
   var hasAnyKet = rawKetLines.some(function (s) { return s !== ""; });
@@ -400,14 +410,24 @@ function parseRowIntoMaterialItems(rowArray, schema) {
  * multiline (\n) spreadsheet row where:
  * - Header columns (NO, TANGGAL, NO URUT TAHUN..PIC) remain single-line values
  * - Item columns (ITEM, KODE MATERIAL, DESKRIPSI BARANG, QTY, SATUAN, KETERANGAN) join line-by-line with \n
+ * - Photo column (COL_FOTO, Col U) receives merged photo URLs separated by \n
  */
-function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
+function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, mergedPhotoRefs) {
   var packed = new Array(schema.TOTAL_COLS);
   for (var c = 0; c < schema.TOTAL_COLS; c++) {
     packed[c] = (anchorRowData && anchorRowData[c] !== undefined && anchorRowData[c] !== null) ? anchorRowData[c] : "";
   }
 
   packed[schema.COL_NO - 1] = rowNum - STTP_START_ROW + 1;
+
+  if (schema.COL_FOTO) {
+    if (Array.isArray(mergedPhotoRefs)) {
+      packed[schema.COL_FOTO - 1] = mergedPhotoRefs.join("\n");
+    } else if (typeof extractPhotoRefsFromRow_ === "function") {
+      var extractedRefs = extractPhotoRefsFromRow_(anchorRowData, schema);
+      packed[schema.COL_FOTO - 1] = extractedRefs.join("\n");
+    }
+  }
 
   if (!items || items.length === 0) {
     return packed;
@@ -751,6 +771,7 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
   var groupRowCount = groupEndRow - groupStartRow + 1;
   var anchorRowData = sliceValues[0];
   var combinedItems = [];
+  var groupRowsSlice = sliceValues.slice(0, groupRowCount);
 
   for (var i = 0; i < groupRowCount; i++) {
     var rowItems = parseRowIntoMaterialItems(sliceValues[i], schema);
@@ -761,7 +782,11 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 
   if (combinedItems.length === 0) return false;
 
-  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema);
+  var mergedPhotoRefs = (typeof mergePhotoRefsFromRows_ === "function")
+    ? mergePhotoRefsFromRows_(groupRowsSlice, schema)
+    : [];
+
+  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema, mergedPhotoRefs);
   var outMatrix = [];
   outMatrix.push(packedRow);
 
@@ -1275,7 +1300,9 @@ function printSttpM() {
     }
   }
 
-  var schema = getSttpColumnSchema(sheet);
+  var schema = (typeof ensureFotoColumnExists_ === "function")
+    ? ensureFotoColumnExists_(sheet)
+    : getSttpColumnSchema(sheet);
   repairColASequentialNumbers(sheet);
   var lastRow = sheet.getLastRow();
   if (lastRow < STTP_START_ROW) {
@@ -1366,6 +1393,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
 
   var materialList = [];
   var matchedSheetRows = [];
+  var matchedRowsData = [];
   var headerMeta = null;
   var lastKnownDate = null;
   var activeGroupNoTahun = "";
@@ -1413,6 +1441,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
       var rowItems = parseRowIntoMaterialItems(row, schema);
       if (rowItems.length > 0) {
         matchedSheetRows.push(STTP_START_ROW + i);
+        matchedRowsData.push(row);
         for (var m = 0; m < rowItems.length; m++) {
           materialList.push(rowItems[m]);
         }
@@ -1451,6 +1480,17 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
     }
   } catch (e) { }
 
+  var allPhotoRefs = (typeof mergePhotoRefsFromRows_ === 'function')
+    ? mergePhotoRefsFromRows_(matchedRowsData, schema)
+    : [];
+  var resolvedPhotos = (typeof resolvePhotosForPrint_ === 'function')
+    ? resolvePhotosForPrint_(allPhotoRefs, 4)
+    : [];
+  var uploadToken = (typeof getOrCreatePhotoToken_ === 'function')
+    ? getOrCreatePhotoToken_()
+    : "";
+  var resolvedYear = resolveRowYear_(matchedRowsData[0], schema, new Date().getFullYear());
+
   var totalPage = Math.max(1, Math.ceil(materialList.length / PAGE_SIZE));
   var today = Utilities.formatDate(new Date(), getCachedScriptTimeZone(), "dd/MM/yyyy");
 
@@ -1460,6 +1500,14 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
     tanggalCetak: today,
     totalPage: totalPage,
     pageSize: PAGE_SIZE,
+    photos: resolvedPhotos,
+    photoTotal: allPhotoRefs.length,
+    photoTarget: {
+      noUrutTahun: String(headerMeta.noUrutTahun || "").trim(),
+      tahun: resolvedYear,
+      label: noSttppStr
+    },
+    uploadToken: uploadToken,
     header: {
       noSttpp: noSttppStr,
       tanggal: tanggalIndoStr,
@@ -1516,6 +1564,10 @@ function printSttpBlank() {
     tanggalCetak: "",
     totalPage: 1,
     pageSize: BLANK_ROW_COUNT,
+    photos: [],
+    photoTotal: 0,
+    photoTarget: null,
+    uploadToken: "",
     header: {
       noSttpp: "",
       tanggal: "",
@@ -1565,8 +1617,10 @@ function submitSttpForm(formData) {
     throw new Error('Sheet "' + STTP_SHEET_NAME + '" tidak ditemukan.');
   }
 
-  // Ensure the 20-column hybrid schema (with ITEM & KODE MATERIAL) exists
-  var schema = ensureHybridColumnsExist(sheet);
+  // Ensure the 21-column hybrid schema (with ITEM, KODE MATERIAL & FOTO DOKUMENTASI) exists
+  var schema = (typeof ensureFotoColumnExists_ === 'function')
+    ? ensureFotoColumnExists_(sheet)
+    : ensureHybridColumnsExist(sheet);
 
   var now = new Date();
   var seqInfo = getNextSttpSequenceInfo(now);
@@ -1658,6 +1712,7 @@ function submitSttpForm(formData) {
   var tanggalIndoStr = formatTanggalIndonesia(now, bulanRoman, tahunNum);
   var totalPage = Math.max(1, Math.ceil(materialList.length / PAGE_SIZE));
   var todayStr = Utilities.formatDate(now, getCachedScriptTimeZone(), "dd/MM/yyyy");
+  var uploadToken = (typeof getOrCreatePhotoToken_ === 'function') ? getOrCreatePhotoToken_() : "";
 
   return {
     isBlank: false,
@@ -1665,6 +1720,14 @@ function submitSttpForm(formData) {
     tanggalCetak: todayStr,
     totalPage: totalPage,
     pageSize: PAGE_SIZE,
+    photos: [],
+    photoTotal: 0,
+    photoTarget: {
+      noUrutTahun: noTahunFormatted,
+      tahun: tahunNum,
+      label: noSttppStr
+    },
+    uploadToken: uploadToken,
     header: {
       noSttpp: noSttppStr,
       tanggal: tanggalIndoStr,
@@ -1699,7 +1762,9 @@ function submitSttpForm(formData) {
 function goToLatestRow() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = getSttpSheet(ss) || ss.getActiveSheet();
-  var schema = getSttpColumnSchema(sheet);
+  var schema = (typeof ensureFotoColumnExists_ === "function")
+    ? ensureFotoColumnExists_(sheet)
+    : getSttpColumnSchema(sheet);
   repairColASequentialNumbers(sheet);
   var lastRow = sheet.getLastRow();
   var targetRow = STTP_START_ROW;
@@ -1727,7 +1792,9 @@ function goToLatestRow() {
 function goToNextEmptyRow() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = getSttpSheet(ss) || ss.getActiveSheet();
-  var schema = getSttpColumnSchema(sheet);
+  var schema = (typeof ensureFotoColumnExists_ === "function")
+    ? ensureFotoColumnExists_(sheet)
+    : getSttpColumnSchema(sheet);
   repairColASequentialNumbers(sheet);
   var lastRow = sheet.getLastRow();
   var targetRow = STTP_START_ROW;
@@ -1759,7 +1826,9 @@ function cleanOrphanedRows() {
   var sheet = getSttpSheet(ss);
   if (!sheet) return;
 
-  var schema = getSttpColumnSchema(sheet);
+  var schema = (typeof ensureFotoColumnExists_ === "function")
+    ? ensureFotoColumnExists_(sheet)
+    : getSttpColumnSchema(sheet);
   repairColASequentialNumbers(sheet);
   var lastRow = sheet.getLastRow();
   if (lastRow < STTP_START_ROW) return;

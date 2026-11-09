@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import vm from 'vm';
+import assert from 'assert';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,18 +11,55 @@ const rootDir = path.resolve(__dirname, '..');
 const htmlTemplatePath = path.join(rootDir, 'gas', 'PrintSTTPP.html');
 const codeGsPath = path.join(rootDir, 'gas', 'Code.gs');
 
-let template = fs.readFileSync(htmlTemplatePath, 'utf8');
+const template = fs.readFileSync(htmlTemplatePath, 'utf8');
 const codeGs = fs.readFileSync(codeGsPath, 'utf8');
 const logoMatch = codeGs.match(/var DEFAULT_REKA_LOGO_DATA_URL = "([^"]+)";/);
 const rekaLogo = logoMatch ? logoMatch[1] : '';
 
-// Exact data from Row 604 of STTP 2026 matching user's reference screenshot
+// Sample SVG data URLs simulating 2 warehouse item photos in the KETERANGAN column
+const samplePhoto1 = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400">
+    <rect width="320" height="400" fill="#cbd5e1"/>
+    <rect x="24" y="28" width="272" height="344" rx="8" fill="#94a3b8" stroke="#475569" stroke-width="2"/>
+    <rect x="52" y="60" width="216" height="140" rx="6" fill="#e2e8f0"/>
+    <circle cx="110" cy="130" r="28" fill="#1e293b"/>
+    <circle cx="210" cy="130" r="28" fill="#1e293b"/>
+    <rect x="64" y="230" width="192" height="90" rx="6" fill="#fef08a" stroke="#ca8a04" stroke-width="2"/>
+    <text x="160" y="270" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#1e293b">FOTO DOKUMENTASI 1</text>
+    <text x="160" y="295" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#334155">Kipas Fan 5x5cm 24V &amp; LED</text>
+  </svg>`
+);
+
+const samplePhoto2 = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400">
+    <rect width="320" height="400" fill="#dbeafe"/>
+    <rect x="28" y="28" width="264" height="344" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+    <rect x="48" y="54" width="224" height="40" rx="4" fill="#ef4444"/>
+    <text x="160" y="80" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" font-weight="bold" fill="#ffffff">OPERATION LAMP STICKER</text>
+    <rect x="48" y="114" width="224" height="170" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+    <text x="160" y="190" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#0f172a">FOTO DOKUMENTASI 2</text>
+    <text x="160" y="218" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#475569">Sticker A3 Glossy &amp; Komponen</text>
+  </svg>`
+);
+
+// Exact data from Row 604 of STTP 2026 matching user's reference screenshot + 2 photos
 const testData = {
   isBlank: false,
   logo: rekaLogo,
   tanggalCetak: "05/11/2026",
   totalPage: 1,
   pageSize: 15,
+  photos: [
+    { src: samplePhoto1, name: "STTPP_598_1.jpg" },
+    { src: samplePhoto2, name: "STTPP_598_2.jpg" }
+  ],
+  photoTotal: 2,
+  photoTarget: {
+    noUrutTahun: "598",
+    tahun: 2026,
+    label: "598.04/REKA/STTP/PPO/XI/2026"
+  },
+  uploadToken: "previewtoken123",
   header: {
     noSttpp: "598.04/REKA/STTP/PPO/XI/2026",
     tanggal: "5 November 2026",
@@ -58,58 +97,65 @@ const testData = {
   ]
 };
 
-let evaluated = template;
-evaluated = evaluated.replace(/<\?=\s*\(data && data\.isBlank\)\s*\?\s*'Lembar STTPP Kosong'\s*:\s*\('Cetak STTPP - '\s*\+\s*\(\(data && data\.header && data\.header\.noSttpp\) \|\| ''\)\)\s*\?>/g, 'Cetak STTPP - ' + testData.header.noSttpp);
-evaluated = evaluated.replace(/<\?\s*if\s*\(!data \|\| !data\.isBlank\)\s*\{\s*\?>/g, '');
-evaluated = evaluated.replace(/<\?\s*\}\s*else\s*\{\s*\?>[\s\S]*?<\?\s*\}\s*\?>/g, '');
-evaluated = evaluated.replace(/<\?=\s*\(data && data\.header && data\.header\.tanggal\)\s*\|\|\s*''\s*\?>/g, testData.header.tanggal);
-evaluated = evaluated.replace(/<\?=\s*\(data && data\.header && data\.header\.noSjn\)\s*\|\|\s*''\s*\?>/g, testData.header.noSjn);
-evaluated = evaluated.replace(/<\?=\s*\(data && data\.header && data\.header\.noKontrak\)\s*\|\|\s*''\s*\?>/g, testData.header.noKontrak);
-evaluated = evaluated.replace(/<\?!=\s*data\.logo\s*\?>/g, testData.logo);
+/**
+ * Compiles a Google Apps Script HTML template (`<? ... ?>`, `<?= ... ?>`, `<?!= ... ?>`)
+ * and evaluates it against `contextData`.
+ */
+function evaluateGasHtmlTemplate(tplSource, contextData) {
+  const tokenRegex = /<\?(!=|=)?([\s\S]*?)\?>/g;
+  let lastIdx = 0;
+  let jsCode = 'let __out = "";\n';
+  let match;
 
-const group = testData.groups[0];
-const material = group.batches[0].material;
-const pageSize = 15;
-const pageMaterial = material.slice(0, pageSize);
-const blankRows = Math.max(0, pageSize - pageMaterial.length);
+  while ((match = tokenRegex.exec(tplSource)) !== null) {
+    const literal = tplSource.slice(lastIdx, match.index);
+    if (literal) {
+      jsCode += `__out += ${JSON.stringify(literal)};\n`;
+    }
+    const mode = match[1];
+    const expr = match[2];
+    if (mode === '=') {
+      jsCode += `__out += __escapeHtml(${expr.trim()});\n`;
+    } else if (mode === '!=') {
+      jsCode += `{ const __v = (${expr.trim()}); __out += (__v === null || __v === undefined) ? "" : String(__v); }\n`;
+    } else {
+      jsCode += `${expr}\n`;
+    }
+    lastIdx = tokenRegex.lastIndex;
+  }
 
-evaluated = evaluated.replace(/<\?[\s\S]*?var groups = \(data && data\.groups\)[\s\S]*?\?>/g, '');
-evaluated = evaluated.replace(/<\?=\s*group\.noSttpp[^?]*\?>/g, group.noSttpp);
-evaluated = evaluated.replace(/<\?=\s*group\.tanggal[^?]*\?>/g, group.tanggal);
-evaluated = evaluated.replace(/<\?=\s*group\.noSjn[^?]*\?>/g, group.noSjn);
-evaluated = evaluated.replace(/<\?=\s*group\.noKontrak[^?]*\?>/g, group.noKontrak);
-evaluated = evaluated.replace(/<\?=\s*group\.proyek[^?]*\?>/g, group.proyek);
+  const tail = tplSource.slice(lastIdx);
+  if (tail) {
+    jsCode += `__out += ${JSON.stringify(tail)};\n`;
+  }
+  jsCode += '__out;\n';
 
-let rowsHtml = '';
-for (let i = 0; i < pageMaterial.length; i++) {
-  const m = pageMaterial[i];
-  rowsHtml += `          <tr>
-            <td class="center">${i + 1}</td>
-            <td class="center">${m.kode || ""}</td>
-            <td>${m.deskripsiSpesifikasi || ""}</td>
-            <td class="center">${m.qty}</td>
-            <td class="center">${m.satuan || ""}</td>
-            <td>${m.keterangan || ""}</td>
-          </tr>\n`;
+  const sandbox = {
+    ...contextData,
+    __escapeHtml: (val) => {
+      if (val === null || val === undefined) return '';
+      return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  };
+  vm.createContext(sandbox);
+  return vm.runInContext(jsCode, sandbox);
 }
-for (let b = 0; b < blankRows; b++) {
-  rowsHtml += `          <tr>
-            <td class="center">&nbsp;</td>
-            <td class="center">&nbsp;</td>
-            <td>&nbsp;</td>
-            <td class="center">&nbsp;</td>
-            <td class="center">&nbsp;</td>
-            <td>&nbsp;</td>
-          </tr>\n`;
-}
 
-evaluated = evaluated.replace(/<\?\s*for\s*\(var i = 0; i < pageMaterial\.length; i\+\+\)[\s\S]*?<\?\s*\}\s*\?>\s*<\?\s*for\s*\(var blank = 0;[\s\S]*?<\?\s*\}\s*\?>/g, rowsHtml);
-evaluated = evaluated.replace(/<\?\s*\}\s*\}\s*\}\s*\?>/g, '');
-evaluated = evaluated.replace('function triggerAutoPrint() {', 'function triggerAutoPrint() { return;');
+let evaluated = evaluateGasHtmlTemplate(template, { data: testData });
+// Prevent window.print() dialog from blocking headless screenshot preview while still running initPhotos()
+evaluated = evaluated.replace('function waitForAllImagesThenPrint() {', 'function waitForAllImagesThenPrint() { return;');
+
+assert.ok(evaluated.includes('rowspan="15"'), 'Rendered HTML should contain merged KETERANGAN cell with rowspan="15"');
+assert.ok(evaluated.includes('id="printPhotoGrid"'), 'Rendered HTML should contain printPhotoGrid container');
+assert.ok(evaluated.includes('598.04/REKA/STTP/PPO/XI/2026'), 'Rendered HTML should include formatted STTPP number');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });
 const outPath = path.join(scratchDir, 'rendered_sttpp.html');
 fs.writeFileSync(outPath, evaluated, 'utf8');
-console.log('✓ Rendered STTPP preview to:', outPath);
-
+console.log('✓ Rendered STTPP preview (with merged KETERANGAN & 2 photos) to:', outPath);

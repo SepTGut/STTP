@@ -69,6 +69,9 @@ function onOpen() {
     .addItem('📝 Buat / Input STTPP Baru (Form Dialog)', 'openSttpForm')
     .addItem('📄 Cetak Lembar STTPP Kosong (Blank Sheet)', 'printSttpBlank')
     .addSeparator()
+    .addItem('📱 Link / QR Kamera HP Pekerja', 'openMobileUploadQrDialog')
+    .addItem('🔁 Reset Link Kamera', 'resetPhotoUploadToken')
+    .addSeparator()
     .addSubMenu(masterMenu)
     .addSubMenu(maintMenu)
     .addSeparator()
@@ -81,6 +84,11 @@ function onOpen() {
     .addItem('➕ Loncat ke Baris Baru Kosong (Siap Ketik)', 'goToNextEmptyRow')
     .addToUi();
 
+  if (typeof ensureFotoColumnExists_ === 'function') {
+    try {
+      ensureFotoColumnExists_();
+    } catch (e) { }
+  }
   if (typeof repairColASequentialNumbers === 'function') {
     repairColASequentialNumbers();
   }

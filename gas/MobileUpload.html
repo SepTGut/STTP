@@ -1,0 +1,796 @@
+<!--
+  MobileUpload.html
+  -----------------
+  Mobile-first camera & gallery photo uploader for STTPP warehouse workers.
+  Compresses photos on-device via HTML5 Canvas (max 1600px JPEG @ 0.80) and uploads
+  them to Google Drive + Column U (FOTO DOKUMENTASI) of STTP 2026.
+-->
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>📸 Kamera Dokumentasi STTPP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #1a73e8;
+      --primary-dark: #1557b0;
+      --primary-soft: #e8f0fe;
+      --success: #16a34a;
+      --success-soft: #dcfce7;
+      --danger: #dc2626;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px;
+      min-height: 100vh;
+    }
+
+    .app-shell {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 12px 12px 96px 12px;
+    }
+
+    .app-header {
+      background: linear-gradient(135deg, #1e3a8a, #1a73e8);
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+      box-shadow: 0 6px 18px rgba(26, 115, 232, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .app-header h1 {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 0 0 3px 0;
+      letter-spacing: -0.2px;
+    }
+
+    .app-header p {
+      font-size: 12px;
+      margin: 0;
+      opacity: 0.9;
+    }
+
+    .badge-reka {
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .section-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 15px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #1e293b;
+      margin: 0 0 10px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .step-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 11px 13px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 11px;
+      font-size: 14px;
+      font-family: inherit;
+      color: var(--text);
+      background: #f8fafc;
+      outline: none;
+      transition: all 0.15s;
+    }
+
+    .text-input:focus {
+      border-color: var(--primary);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.15);
+    }
+
+    .btn-icon {
+      padding: 10px 13px;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      border-radius: 11px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #334155;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .btn-icon:active {
+      background: #f1f5f9;
+    }
+
+    /* STTPP List */
+    .sttp-list {
+      margin-top: 10px;
+      max-height: 255px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 2px;
+    }
+
+    .sttp-item {
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .sttp-item.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      box-shadow: 0 2px 8px rgba(26, 115, 232, 0.15);
+    }
+
+    .sttp-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .sttp-no-badge {
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #0f172a;
+      word-break: break-all;
+    }
+
+    .sttp-photo-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    .sttp-photo-pill.has-photo {
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .sttp-meta {
+      font-size: 11.5px;
+      color: #475569;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .sttp-preview-items {
+      font-size: 11.5px;
+      color: #334155;
+      background: rgba(255, 255, 255, 0.75);
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin-top: 6px;
+      border: 1px dashed #cbd5e1;
+      line-height: 1.4;
+    }
+
+    /* Selected STTPP Banner */
+    .selected-banner {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      font-size: 12.5px;
+      color: #1e3a8a;
+      display: none;
+    }
+
+    .selected-banner.visible {
+      display: block;
+    }
+
+    /* Camera & Gallery Action Buttons */
+    .capture-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .btn-capture {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 16px 10px;
+      border-radius: 14px;
+      border: 2px dashed var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      font-weight: 800;
+      font-size: 13.5px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: transform 0.12s;
+    }
+
+    .btn-capture.gallery {
+      border-color: #64748b;
+      background: #f8fafc;
+      color: #334155;
+    }
+
+    .btn-capture:active {
+      transform: scale(0.98);
+    }
+
+    .btn-capture .emoji {
+      font-size: 26px;
+      line-height: 1;
+    }
+
+    /* Queued Photo Thumbnails */
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .thumb-card {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      aspect-ratio: 4 / 3;
+    }
+
+    .thumb-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .thumb-remove {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(220, 38, 38, 0.92);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    }
+
+    .thumb-size {
+      position: absolute;
+      bottom: 6px;
+      left: 6px;
+      background: rgba(15, 23, 42, 0.75);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    /* Sticky Bottom Submit Bar */
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      z-index: 40;
+    }
+
+    .bottom-bar-inner {
+      max-width: 520px;
+      margin: 0 auto;
+    }
+
+    .btn-submit {
+      width: 100%;
+      padding: 14px 18px;
+      border: none;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(22, 163, 74, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .btn-submit:disabled {
+      background: #94a3b8;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    .status-box {
+      padding: 14px;
+      border-radius: 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+      display: none;
+    }
+
+    .status-box.success {
+      display: block;
+      background: var(--success-soft);
+      border: 1px solid #86efac;
+      color: #14532d;
+    }
+
+    .status-box.error {
+      display: block;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 18px 10px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app-shell">
+    <div class="app-header">
+      <div>
+        <h1>📸 Kamera Dokumentasi STTPP</h1>
+        <p>Upload foto barang langsung ke Spreadsheet &amp; Cetak STTPP</p>
+      </div>
+      <div class="badge-reka">REKA · PPO</div>
+    </div>
+
+    <div id="statusBox" class="status-box"></div>
+
+    <!-- Worker Name -->
+    <div class="section-card">
+      <div class="section-title">
+        <span>👤 Nama Petugas / Pengirim</span>
+        <span style="font-size:11px;font-weight:500;color:var(--muted);">Tersimpan otomatis di HP</span>
+      </div>
+      <input type="text" id="workerName" class="text-input" placeholder="Ketik nama Anda (cth: Aang / Gudang PPO)" oninput="saveWorkerName(this.value)">
+    </div>
+
+    <!-- Step 1: Select STTPP -->
+    <div class="section-card">
+      <div class="section-title">
+        <span><span class="step-pill">1</span>Pilih Nomor STTPP</span>
+        <span id="sttpCountLabel" style="font-size:11.5px;font-weight:600;color:var(--muted);">Memuat...</span>
+      </div>
+      <div class="input-row">
+        <input type="search" id="searchInput" class="text-input" placeholder="Cari No. Urut (cth: 598) atau nama barang..." oninput="onSearchInput()">
+        <button type="button" class="btn-icon" onclick="loadSttpList()" title="Muat Ulang">🔄</button>
+      </div>
+
+      <div id="sttpListContainer" class="sttp-list">
+        <div class="empty-state">⏳ Mengambil daftar STTPP terbaru dari Spreadsheet...</div>
+      </div>
+
+      <div id="selectedBanner" class="selected-banner"></div>
+    </div>
+
+    <!-- Step 2: Take / Pick Photos -->
+    <div class="section-card">
+      <div class="section-title">
+        <span><span class="step-pill">2</span>Ambil Foto Barang</span>
+        <span id="photoQueueCount" style="font-size:11.5px;font-weight:700;color:var(--primary);">0 / 6 foto dipilih</span>
+      </div>
+
+      <!-- Hidden File Inputs -->
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="handleFilesSelected(this.files)">
+      <input type="file" id="galleryInput" accept="image/*" multiple style="display:none" onchange="handleFilesSelected(this.files)">
+
+      <div class="capture-grid">
+        <button type="button" class="btn-capture" onclick="document.getElementById('cameraInput').click()">
+          <span class="emoji">📸</span>
+          <span>Ambil Foto Kamera</span>
+        </button>
+        <button type="button" class="btn-capture gallery" onclick="document.getElementById('galleryInput').click()">
+          <span class="emoji">🖼️</span>
+          <span>Pilih dari Galeri</span>
+        </button>
+      </div>
+
+      <div id="thumbGrid" class="thumb-grid"></div>
+    </div>
+  </div>
+
+  <!-- Sticky Submit Button -->
+  <div class="bottom-bar">
+    <div class="bottom-bar-inner">
+      <button type="button" id="btnUpload" class="btn-submit" disabled onclick="submitPhotos()">
+        <span>📤 Kirim Foto ke STTPP</span>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    var UPLOAD_TOKEN = <?= JSON.stringify(token || "") ?>;
+    var INITIAL_NO = <?= JSON.stringify(initialNo || "") ?>;
+    var INITIAL_TAHUN = <?= JSON.stringify(initialTahun || "") ?>;
+
+    var allSttpItems = [];
+    var selectedSttp = null;
+    var queuedPhotos = []; // [{ dataUrl, sizeKb }]
+    var searchTimer = null;
+    var isUploading = false;
+
+    function initApp() {
+      try {
+        var savedName = localStorage.getItem('sttpp_worker_name') || '';
+        if (savedName) {
+          document.getElementById('workerName').value = savedName;
+        }
+      } catch (e) { }
+      loadSttpList();
+    }
+
+    function saveWorkerName(val) {
+      try {
+        localStorage.setItem('sttpp_worker_name', String(val || '').trim());
+      } catch (e) { }
+    }
+
+    function onSearchInput() {
+      if (searchTimer) clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () {
+        loadSttpList();
+      }, 280);
+    }
+
+    function loadSttpList() {
+      var q = document.getElementById('searchInput').value.trim();
+      var container = document.getElementById('sttpListContainer');
+      document.getElementById('sttpCountLabel').textContent = 'Memuat...';
+
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        container.innerHTML = '<div class="empty-state">Mode pratinjau lokal (google.script.run tidak aktif).</div>';
+        return;
+      }
+
+      google.script.run
+        .withSuccessHandler(function (list) {
+          allSttpItems = Array.isArray(list) ? list : [];
+          document.getElementById('sttpCountLabel').textContent = allSttpItems.length + ' dokumen';
+          renderSttpList();
+
+          if (!selectedSttp && INITIAL_NO) {
+            var targetInt = parseInt(INITIAL_NO, 10);
+            for (var i = 0; i < allSttpItems.length; i++) {
+              var itemInt = parseInt(allSttpItems[i].noUrutTahun, 10);
+              if (allSttpItems[i].noUrutTahun === INITIAL_NO || (!isNaN(targetInt) && itemInt === targetInt)) {
+                selectSttpItem(i);
+                break;
+              }
+            }
+          } else if (!selectedSttp && allSttpItems.length > 0) {
+            selectSttpItem(0);
+          }
+        })
+        .withFailureHandler(function (err) {
+          document.getElementById('sttpCountLabel').textContent = 'Gagal memuat';
+          container.innerHTML = '<div class="empty-state" style="color:#dc2626;">❌ ' + escapeHtml(err && err.message ? err.message : String(err)) + '</div>';
+        })
+        .getSttpListForMobile(UPLOAD_TOKEN, q);
+    }
+
+    function renderSttpList() {
+      var container = document.getElementById('sttpListContainer');
+      if (!allSttpItems.length) {
+        container.innerHTML = '<div class="empty-state">Tidak ditemukan dokumen STTPP yang cocok.</div>';
+        return;
+      }
+
+      var html = '';
+      for (var i = 0; i < allSttpItems.length; i++) {
+        var itm = allSttpItems[i];
+        var isSel = selectedSttp && selectedSttp.noUrutTahun === itm.noUrutTahun && String(selectedSttp.tahun) === String(itm.tahun);
+        var previewHtml = '';
+        if (isSel && itm.itemsPreview && itm.itemsPreview.length) {
+          previewHtml = '<div class="sttp-preview-items"><b>Daftar Barang:</b><br>• ' +
+            itm.itemsPreview.map(escapeHtml).join('<br>• ') +
+            (itm.itemCount > itm.itemsPreview.length ? '<br><i>+' + (itm.itemCount - itm.itemsPreview.length) + ' item lainnya...</i>' : '') +
+            '</div>';
+        }
+
+        html += '<div class="sttp-item ' + (isSel ? 'active' : '') + '" onclick="selectSttpItem(' + i + ')">' +
+          '<div class="sttp-item-top">' +
+            '<span class="sttp-no-badge">#' + escapeHtml(itm.noUrutTahun) + ' &middot; ' + escapeHtml(itm.label) + '</span>' +
+            '<span class="sttp-photo-pill ' + (itm.photoCount > 0 ? 'has-photo' : '') + '">📷 ' + (itm.photoCount || 0) + ' foto</span>' +
+          '</div>' +
+          '<div class="sttp-meta">' +
+            '<span>📅 ' + escapeHtml(itm.tanggal || '-') + '</span>' +
+            '<span>🏗️ Proyek: <b>' + escapeHtml(itm.proyek || 'All') + '</b></span>' +
+            '<span>📦 ' + (itm.itemCount || 0) + ' item</span>' +
+          '</div>' +
+          previewHtml +
+        '</div>';
+      }
+      container.innerHTML = html;
+    }
+
+    function selectSttpItem(idx) {
+      if (idx < 0 || idx >= allSttpItems.length) return;
+      selectedSttp = allSttpItems[idx];
+      renderSttpList();
+
+      var banner = document.getElementById('selectedBanner');
+      banner.className = 'selected-banner visible';
+      banner.innerHTML = '✅ STTPP Terpilih: <b>' + escapeHtml(selectedSttp.label) + '</b> (' + selectedSttp.itemCount + ' item, ' + (selectedSttp.photoCount || 0) + ' foto tersimpan)';
+      updateSubmitButtonState();
+    }
+
+    function handleFilesSelected(fileList) {
+      if (!fileList || !fileList.length) return;
+      var files = Array.prototype.slice.call(fileList);
+
+      // Reset inputs so taking another photo triggers onchange again
+      document.getElementById('cameraInput').value = '';
+      document.getElementById('galleryInput').value = '';
+
+      var remainingSlots = 6 - queuedPhotos.length;
+      if (remainingSlots <= 0) {
+        showStatus('error', 'Maksimal 6 foto per sekali kirim. Silakan kirim foto yang sudah dipilih terlebih dahulu.');
+        return;
+      }
+
+      var toProcess = files.slice(0, remainingSlots);
+      toProcess.forEach(function (file) {
+        compressImageFile(file, 1600, 0.80, function (err, result) {
+          if (err) {
+            showStatus('error', 'Gagal memproses gambar: ' + err.message);
+            return;
+          }
+          queuedPhotos.push(result);
+          renderThumbnails();
+          updateSubmitButtonState();
+        });
+      });
+    }
+
+    function compressImageFile(file, maxDim, quality, callback) {
+      var reader = new FileReader();
+      reader.onerror = function () {
+        callback(new Error('Tidak dapat membaca file foto.'));
+      };
+      reader.onload = function (ev) {
+        var img = new Image();
+        img.onerror = function () {
+          callback(new Error('Format gambar tidak didukung.'));
+        };
+        img.onload = function () {
+          var w = img.width;
+          var h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          var canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          var dataUrl = canvas.toDataURL('image/jpeg', quality);
+          var sizeKb = Math.round((dataUrl.length * 3) / 4 / 1024);
+          callback(null, { dataUrl: dataUrl, sizeKb: sizeKb });
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function removeQueuedPhoto(idx) {
+      queuedPhotos.splice(idx, 1);
+      renderThumbnails();
+      updateSubmitButtonState();
+    }
+
+    function renderThumbnails() {
+      var grid = document.getElementById('thumbGrid');
+      document.getElementById('photoQueueCount').textContent = queuedPhotos.length + ' / 6 foto dipilih';
+
+      if (!queuedPhotos.length) {
+        grid.innerHTML = '';
+        return;
+      }
+
+      var html = '';
+      for (var i = 0; i < queuedPhotos.length; i++) {
+        var p = queuedPhotos[i];
+        html += '<div class="thumb-card">' +
+          '<img src="' + p.dataUrl + '" alt="Foto ' + (i + 1) + '">' +
+          '<button type="button" class="thumb-remove" onclick="removeQueuedPhoto(' + i + ')">&times;</button>' +
+          '<span class="thumb-size">~' + p.sizeKb + ' KB</span>' +
+        '</div>';
+      }
+      grid.innerHTML = html;
+    }
+
+    function updateSubmitButtonState() {
+      var btn = document.getElementById('btnUpload');
+      if (isUploading) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>⏳ Mengupload ' + queuedPhotos.length + ' Foto ke Drive...</span>';
+        return;
+      }
+      if (!selectedSttp || queuedPhotos.length === 0) {
+        btn.disabled = true;
+        btn.innerHTML = '<span>📤 Pilih STTPP &amp; Ambil Foto Dulu</span>';
+      } else {
+        btn.disabled = false;
+        btn.innerHTML = '<span>📤 Kirim ' + queuedPhotos.length + ' Foto ke STTPP #' + escapeHtml(selectedSttp.noUrutTahun) + '</span>';
+      }
+    }
+
+    function submitPhotos() {
+      if (!selectedSttp || queuedPhotos.length === 0 || isUploading) return;
+
+      isUploading = true;
+      hideStatus();
+      updateSubmitButtonState();
+
+      var uploaderName = document.getElementById('workerName').value.trim() || 'Pekerja Gudang';
+      var payload = {
+        noUrutTahun: selectedSttp.noUrutTahun,
+        tahun: selectedSttp.tahun,
+        uploader: uploaderName,
+        photos: queuedPhotos.map(function (p) { return { dataUrl: p.dataUrl }; })
+      };
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          isUploading = false;
+          queuedPhotos = [];
+          renderThumbnails();
+          if (selectedSttp && res && typeof res.totalPhotos === 'number') {
+            selectedSttp.photoCount = res.totalPhotos;
+          }
+          renderSttpList();
+          selectSttpItem(allSttpItems.indexOf(selectedSttp));
+          updateSubmitButtonState();
+
+          showStatus(
+            'success',
+            '✅ <b>Berhasil! ' + (res ? res.saved : '') + ' foto telah disimpan ke Google Drive</b> dan ditautkan ke STTPP <b>' +
+            escapeHtml(res && res.label ? res.label : selectedSttp.label) + '</b> (Total: ' + (res ? res.totalPhotos : 1) + ' foto).<br>' +
+            'Foto akan otomatis tampil di kolom KETERANGAN saat STTPP dicetak.'
+          );
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        })
+        .withFailureHandler(function (err) {
+          isUploading = false;
+          updateSubmitButtonState();
+          showStatus('error', '❌ Gagal mengupload foto: ' + escapeHtml(err && err.message ? err.message : String(err)));
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        })
+        .uploadSttpPhotos(UPLOAD_TOKEN, payload);
+    }
+
+    function showStatus(type, htmlMsg) {
+      var box = document.getElementById('statusBox');
+      box.className = 'status-box ' + type;
+      box.innerHTML = htmlMsg;
+    }
+
+    function hideStatus() {
+      var box = document.getElementById('statusBox');
+      box.className = 'status-box';
+      box.innerHTML = '';
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+
+</html>

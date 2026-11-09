@@ -10,11 +10,21 @@ const rootDir = path.resolve(__dirname, '..');
 
 const sttpnCode = fs.readFileSync(path.join(rootDir, 'gas', 'STTPn.gs'), 'utf8');
 const fixFormatCode = fs.readFileSync(path.join(rootDir, 'gas', 'FixFormat.gs'), 'utf8');
+const photoCode = fs.readFileSync(path.join(rootDir, 'gas', 'Photo.gs'), 'utf8');
 
 const sandbox = {
   Logger: { log: () => {} },
   Session: { getScriptTimeZone: () => 'Asia/Jakarta' },
-  Utilities: { formatDate: () => '05/11/2026' },
+  Utilities: {
+    formatDate: () => '05/11/2026',
+    getUuid: () => '12345678-1234-1234-1234-1234567890ab'
+  },
+  PropertiesService: {
+    getScriptProperties: () => ({
+      getProperty: () => 'testtoken1234567890',
+      setProperty: () => {}
+    })
+  },
   getMasterSettings: () => ({
     template: '{noTahun}.{noBulan}/{pejabat}/{ket}/{unit}/{month}/{year}',
     pejabat: 'REKA',
@@ -29,6 +39,7 @@ const sandbox = {
 };
 
 vm.createContext(sandbox);
+vm.runInContext(photoCode, sandbox);
 vm.runInContext(sttpnCode, sandbox);
 vm.runInContext(fixFormatCode, sandbox);
 
@@ -127,6 +138,57 @@ assert.strictEqual(unpackedFromCollapsed[0].kode, '22B58SP83101ASX00');
 assert.strictEqual(unpackedFromCollapsed[1].kode, '', 'Dash placeholder should unpack back to empty kode for printing');
 assert.strictEqual(unpackedFromCollapsed[2].kode, '22D17KU00015GCX00');
 console.log('✓ Test 6 Passed: Multi-row STTPP collapses into 1 aligned multiline row and unpacks cleanly for printing');
+
+// 7. Test URL lines in KETERANGAN become photo refs and are excluded from item notes
+const schema21 = sandbox.getSttpColumnSchema({
+  getLastColumn: () => 21,
+  getRange: () => ({
+    getValues: () => [[
+      'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+      'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'KET', 'PIC',
+      'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA/TRAINSET', 'QTY', 'TOTAL', 'SATUAN', 'KETERANGAN', 'FOTO DOKUMENTASI'
+    ]]
+  })
+});
+assert.strictEqual(schema21.COL_FOTO, 21);
+assert.strictEqual(schema21.TOTAL_COLS, 21);
+
+const rowWithUrlInKet = [
+  1, new Date(2026, 10, 6), '600', 6, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang',
+  '1\n2', '22B58SP83101ASX00\n-', 'Connector Housing\nSticker A3', '', '2\n1', '', 'Pcs\nLbr',
+  'Catatan Penting Item 1\nhttps://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/view?usp=sharing',
+  'https://drive.google.com/file/d/1ZyXwVuTsRqPoNmLkJiHgFeDcBa654321/view'
+];
+const extractedPhotos = sandbox.extractPhotoRefsFromRow_(rowWithUrlInKet, schema21);
+assert.strictEqual(extractedPhotos.length, 2, 'Should extract 1 photo from Col U + 1 URL line from Col T');
+const parsedItemsWithUrl = sandbox.parseRowIntoMaterialItems(rowWithUrlInKet, schema21);
+assert.strictEqual(parsedItemsWithUrl.length, 2);
+assert.strictEqual(parsedItemsWithUrl[0].keterangan, 'Catatan Penting Item 1');
+assert.strictEqual(parsedItemsWithUrl[1].keterangan, '', 'URL line in KETERANGAN must not appear as item text note');
+console.log('✓ Test 7 Passed: URL lines in KETERANGAN are extracted as photo refs and stripped from item notes');
+
+// 8. Test collapsing 3 rows merges photo links from all rows into Col U (de-duplicated by Drive File ID)
+const multiRowsWithPhotos = [
+  ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '22B58SP83101ASX00', 'Connector Housing', '', 2, '', 'Pcs', '', 'https://drive.google.com/file/d/1PhotoFileIdAAAAAAAAAAAAAAA0001/view'],
+  ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Sticker A3 Glossy', '', 1, '', 'Lbr', 'https://drive.google.com/open?id=1PhotoFileIdAAAAAAAAAAAAAAA0001', 'https://drive.google.com/file/d/1PhotoFileIdBBBBBBBBBBBBBBB0002/view'],
+  ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 3, '22D17KU00015GCX00', 'Skun Fork', '', 10, '', 'Pcs', 'Surplus Gudang', 'https://drive.google.com/file/d/1PhotoFileIdCCCCCCCCCCCCCCC0003/view']
+];
+const collapsePhotoStats = sandbox.collapseAndStandardizeSttpRowsInMemory_(multiRowsWithPhotos, schema21);
+assert.strictEqual(collapsePhotoStats.collapsedRows.length, 1);
+const collapsedPhotoRow = collapsePhotoStats.collapsedRows[0];
+const mergedFotoCol = collapsedPhotoRow[schema21.COL_FOTO - 1].split('\n');
+assert.strictEqual(mergedFotoCol.length, 3, 'Duplicate Drive file ID should be deduplicated into 3 unique photo links');
+assert.strictEqual(collapsedPhotoRow[schema21.COL_KETERANGAN - 1], '-\n-\nSurplus Gudang', 'Item notes stay aligned in Col T without URLs');
+console.log('✓ Test 8 Passed: Collapsing multi-row STTPP merges and deduplicates all photo links into Column U');
+
+// 9. Test splitMultilineSttpRowsInMemory_ keeps photos only on Item 1's row
+const splitPhotoResult = sandbox.splitMultilineSttpRowsInMemory_([collapsedPhotoRow], schema21);
+assert.strictEqual(splitPhotoResult.expandedRows.length, 3, 'Collapsed row should split back into 3 item rows');
+assert.strictEqual(splitPhotoResult.expandedRows[0][schema21.COL_FOTO - 1].split('\n').length, 3, 'Item 1 row keeps all 3 photo links');
+assert.strictEqual(splitPhotoResult.expandedRows[1][schema21.COL_FOTO - 1], '', 'Item 2 row has empty COL_FOTO (no duplication)');
+assert.strictEqual(splitPhotoResult.expandedRows[2][schema21.COL_FOTO - 1], '', 'Item 3 row has empty COL_FOTO (no duplication)');
+console.log('✓ Test 9 Passed: Splitting multiline STTPP row keeps photo links on Item 1 row only');
+
 
 
 

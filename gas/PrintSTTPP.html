@@ -2,7 +2,8 @@
   PrintSTTPP.html
   ---------------
   Server-rendered Apps Script HTML template for SURAT TANDA TERIMA PENYERAHAN PRODUK (STTPP).
-  Matches PT. Rekaindo Global Jasa's official STTPP landscape layout (15 rows per page).
+  Matches PT. Rekaindo Global Jasa's official STTPP landscape layout (15 rows per page),
+  with a merged KETERANGAN column supporting embedded Drive photos + PC Ctrl+V / drag-drop upload.
 -->
 <!DOCTYPE html>
 <html lang="id">
@@ -45,6 +46,7 @@
       justify-content: space-between;
       gap: 12px;
       font-family: 'Plus Jakarta Sans', 'Roboto', sans-serif;
+      flex-wrap: wrap;
     }
 
     .toolbar-fields {
@@ -69,7 +71,7 @@
       border-radius: 6px;
       font-size: 11.5px;
       font-family: inherit;
-      width: 145px;
+      width: 140px;
       outline: none;
     }
 
@@ -82,13 +84,14 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
 
     .toolbar button {
-      padding: 9px 20px;
+      padding: 8px 16px;
       border: none;
       font-weight: 700;
-      font-size: 12.5px;
+      font-size: 12px;
       font-family: inherit;
       cursor: pointer;
       border-radius: 9999px;
@@ -107,6 +110,33 @@
     .btnPrint:hover {
       background: linear-gradient(135deg, #185abc, #174ea6);
       transform: translateY(-1px);
+    }
+
+    .btnAddPhoto {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe !important;
+    }
+
+    .btnAddPhoto:hover {
+      background: #dbeafe;
+    }
+
+    .btnSaveDrive {
+      background: linear-gradient(135deg, #16a34a, #15803d);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(22, 163, 74, 0.3);
+      display: none;
+    }
+
+    .btnSaveDrive.visible {
+      display: inline-flex;
+    }
+
+    .btnSaveDrive:disabled {
+      background: #94a3b8;
+      box-shadow: none;
+      cursor: not-allowed;
     }
 
     .btnClose {
@@ -149,7 +179,8 @@
         padding: 0 !important;
       }
 
-      .toolbar {
+      .toolbar,
+      .no-print {
         display: none !important;
       }
 
@@ -325,6 +356,117 @@
       text-align: center;
     }
 
+    /* Merged KETERANGAN Column (Photos + Item Notes) */
+    .material td.ket-cell {
+      vertical-align: top !important;
+      padding: 4px 5px !important;
+      height: auto !important;
+      background: #ffffff;
+    }
+
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+      margin-bottom: 4px;
+    }
+
+    .photo-grid.count-0 {
+      display: none;
+      margin-bottom: 0;
+    }
+
+    .photo-grid.count-1 {
+      grid-template-columns: 1fr;
+    }
+
+    .photo-card {
+      position: relative;
+      width: 100%;
+      overflow: hidden;
+      border-radius: 2px;
+      background: #f8fafc;
+    }
+
+    .photo-card img {
+      width: 100%;
+      height: 38mm;
+      object-fit: cover;
+      display: block;
+    }
+
+    .photo-grid.count-3 .photo-card img,
+    .photo-grid.count-4 .photo-card img {
+      height: 29mm;
+    }
+
+    .photo-remove-btn {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(220, 38, 38, 0.9);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .photo-dropzone {
+      border: 1.5px dashed #94a3b8;
+      border-radius: 6px;
+      padding: 6px;
+      text-align: center;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 10px;
+      font-weight: 600;
+      color: #475569;
+      background: #f8fafc;
+      cursor: pointer;
+      margin-bottom: 4px;
+      transition: all 0.15s;
+    }
+
+    .photo-dropzone:hover,
+    .photo-dropzone.dragover {
+      border-color: #1a73e8;
+      background: #eff6ff;
+      color: #1d4ed8;
+    }
+
+    .photo-overflow-badge {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 10px;
+      font-weight: 700;
+      color: #1e40af;
+      background: #dbeafe;
+      border-radius: 4px;
+      padding: 2px 6px;
+      margin-bottom: 4px;
+      text-align: center;
+    }
+
+    .ket-notes-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .ket-note {
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: #000000;
+    }
+
     /* Bottom Signature Section */
     .sign-table {
       width: 100%;
@@ -359,7 +501,10 @@
 
 <body>
 
-  <!-- Screen Toolbar for quick edits & printing -->
+  <!-- Hidden file picker for PC upload/drop -->
+  <input type="file" id="pcPhotoInput" accept="image/*" multiple style="display:none" onchange="handlePcFiles(this.files)">
+
+  <!-- Screen Toolbar for quick edits, photo paste/save & printing -->
   <div class="toolbar">
     <div class="toolbar-fields">
       <? if (!data || !data.isBlank) { ?>
@@ -382,11 +527,19 @@
       <? } ?>
     </div>
     <div class="toolbar-actions">
-      <button class="btnPrint" onclick="window.print()">
+      <? if (!data || !data.isBlank) { ?>
+      <button type="button" class="btnAddPhoto" onclick="document.getElementById('pcPhotoInput').click()" title="Anda juga bisa langsung tekan Ctrl+V untuk menempel gambar">
+        <span>📷 Tambah Foto</span>
+      </button>
+      <button type="button" id="btnSaveDrive" class="btnSaveDrive" onclick="saveNewPhotosToDrive()">
+        <span id="btnSaveDriveLabel">💾 Simpan Foto ke Drive</span>
+      </button>
+      <? } ?>
+      <button type="button" class="btnPrint" onclick="window.print()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
         <span>PRINT DOKUMEN</span>
       </button>
-      <button class="btnClose" onclick="closePreview()">
+      <button type="button" class="btnClose" onclick="closePreview()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         <span>TUTUP</span>
       </button>
@@ -413,7 +566,6 @@
         var mulai = p * pageSize;
         var sampai = mulai + pageSize;
         var pageMaterial = material.slice(mulai, sampai);
-        var blankRows = Math.max(0, pageSize - pageMaterial.length);
   ?>
 
   <div class="page">
@@ -466,37 +618,57 @@
         <div class="doc-title-sub">( STTPP )</div>
       </div>
 
-      <!-- Material Table (15 rows per page) -->
+      <!-- Material Table (15 rows per page, KETERANGAN merged across all 15 rows) -->
       <table class="material">
         <thead>
           <tr>
             <th style="width: 11mm;">NO</th>
             <th style="width: 36mm;">KODE MATERIAL</th>
-            <th style="width: 118mm;">DESKRIPSI &amp; SPESIFIKASI</th>
+            <th style="width: 113mm;">DESKRIPSI &amp; SPESIFIKASI</th>
             <th style="width: 21mm;">JUMLAH</th>
             <th style="width: 22mm;">SATUAN</th>
-            <th style="width: 55mm;">KETERANGAN</th>
+            <th style="width: 60mm;">KETERANGAN</th>
           </tr>
         </thead>
         <tbody>
-          <? for (var i = 0; i < pageMaterial.length; i++) { var m = pageMaterial[i]; ?>
+          <? for (var rIdx = 0; rIdx < pageSize; rIdx++) {
+               var hasItem = rIdx < pageMaterial.length;
+               var m = hasItem ? pageMaterial[rIdx] : null;
+          ?>
           <tr>
-            <td class="center"><?= (data && data.isBlank) ? "" : (mulai + i + 1) ?></td>
+            <? if (hasItem) { ?>
+            <td class="center"><?= (data && data.isBlank) ? "" : (mulai + rIdx + 1) ?></td>
             <td class="center"><?= m.kode || "" ?></td>
             <td><?= m.deskripsiSpesifikasi || "" ?></td>
             <td class="center"><?= (m.qty !== undefined && m.qty !== null) ? m.qty : "" ?></td>
             <td class="center"><?= m.satuan || "" ?></td>
-            <td><?= m.keterangan || "" ?></td>
-          </tr>
-          <? } ?>
-          <? for (var blank = 0; blank < blankRows; blank++) { ?>
-          <tr>
+            <? } else { ?>
             <td class="center">&nbsp;</td>
             <td class="center">&nbsp;</td>
             <td>&nbsp;</td>
             <td class="center">&nbsp;</td>
             <td class="center">&nbsp;</td>
-            <td>&nbsp;</td>
+            <? } ?>
+            <? if (rIdx === 0) { ?>
+            <td class="ket-cell" rowspan="<?= pageSize ?>">
+              <? if (pageCounter === 1 && (!data || !data.isBlank)) { ?>
+              <div id="printPhotoGrid" class="photo-grid count-0"></div>
+              <div id="photoOverflowBadge" class="photo-overflow-badge no-print" style="display:none;"></div>
+              <div id="photoDropzone" class="photo-dropzone no-print" onclick="document.getElementById('pcPhotoInput').click()">
+                📋 Ctrl+V / tarik foto ke sini / klik pilih (maks 4 cetak)
+              </div>
+              <? } ?>
+              <div class="ket-notes-list">
+                <? for (var n = 0; n < pageMaterial.length; n++) {
+                     var noteTxt = pageMaterial[n] && pageMaterial[n].keterangan ? String(pageMaterial[n].keterangan).trim() : "";
+                     if (noteTxt) {
+                ?>
+                <div class="ket-note"><?= (pageMaterial.length > 1 ? ((mulai + n + 1) + ". ") : "") + noteTxt ?></div>
+                <?   }
+                   } ?>
+              </div>
+            </td>
+            <? } ?>
           </tr>
           <? } ?>
         </tbody>
@@ -529,6 +701,207 @@
   ?>
 
   <script>
+    var INITIAL_PHOTOS = <?!= JSON.stringify((data && data.photos) ? data.photos : []) ?>;
+    var INITIAL_PHOTO_TOTAL = <?= Number((data && data.photoTotal) || 0) ?>;
+    var PHOTO_TARGET = <?!= JSON.stringify((data && data.photoTarget) ? data.photoTarget : null) ?>;
+    var UPLOAD_TOKEN = <?!= JSON.stringify((data && data.uploadToken) ? data.uploadToken : "") ?>;
+
+    var activePhotos = []; // [{ src, isLocalUnsaved }]
+    var isSavingDrive = false;
+
+    function initPhotos() {
+      if (Array.isArray(INITIAL_PHOTOS)) {
+        for (var i = 0; i < INITIAL_PHOTOS.length; i++) {
+          var p = INITIAL_PHOTOS[i];
+          var src = (typeof p === 'string') ? p : (p && p.src ? p.src : '');
+          if (src) {
+            activePhotos.push({ src: src, isLocalUnsaved: false });
+          }
+        }
+      }
+      renderPhotoGrid();
+      setupDragAndPasteListeners();
+    }
+
+    function renderPhotoGrid() {
+      var grid = document.getElementById('printPhotoGrid');
+      if (!grid) return;
+
+      var visible = activePhotos.slice(0, 4);
+      grid.className = 'photo-grid count-' + visible.length;
+
+      var html = '';
+      for (var i = 0; i < visible.length; i++) {
+        html += '<div class="photo-card">' +
+          '<img src="' + visible[i].src + '" alt="Foto STTPP ' + (i + 1) + '">' +
+          '<button type="button" class="photo-remove-btn no-print" title="Hapus dari tampilan cetak" onclick="removePrintPhoto(' + i + ')">&times;</button>' +
+        '</div>';
+      }
+      grid.innerHTML = html;
+
+      var badge = document.getElementById('photoOverflowBadge');
+      if (badge) {
+        var extraCount = Math.max(activePhotos.length, INITIAL_PHOTO_TOTAL) - visible.length;
+        if (extraCount > 0) {
+          badge.style.display = 'block';
+          badge.textContent = '+' + extraCount + ' foto lainnya tersimpan di Google Drive';
+        } else {
+          badge.style.display = 'none';
+        }
+      }
+
+      updateSaveToDriveButton();
+    }
+
+    function removePrintPhoto(idx) {
+      if (idx < 0 || idx >= activePhotos.length) return;
+      activePhotos.splice(idx, 1);
+      renderPhotoGrid();
+    }
+
+    function getUnsavedPhotos() {
+      return activePhotos.filter(function (p) { return p.isLocalUnsaved; });
+    }
+
+    function updateSaveToDriveButton() {
+      var btn = document.getElementById('btnSaveDrive');
+      var lbl = document.getElementById('btnSaveDriveLabel');
+      if (!btn || !lbl) return;
+
+      var unsaved = getUnsavedPhotos();
+      if (!PHOTO_TARGET || !PHOTO_TARGET.noUrutTahun || unsaved.length === 0) {
+        btn.className = 'btnSaveDrive';
+        return;
+      }
+
+      btn.className = 'btnSaveDrive visible';
+      if (isSavingDrive) {
+        btn.disabled = true;
+        lbl.textContent = '⏳ Menyimpan ke Drive...';
+      } else {
+        btn.disabled = false;
+        lbl.textContent = '💾 Simpan ' + unsaved.length + ' Foto Baru ke Drive';
+      }
+    }
+
+    function handlePcFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      var files = Array.prototype.slice.call(fileList);
+      var input = document.getElementById('pcPhotoInput');
+      if (input) input.value = '';
+
+      files.forEach(function (file) {
+        if (!file.type || file.type.indexOf('image/') !== 0) return;
+        compressPcImage(file, 1600, 0.80, function (dataUrl) {
+          if (!dataUrl) return;
+          activePhotos.push({ src: dataUrl, isLocalUnsaved: true });
+          renderPhotoGrid();
+        });
+      });
+    }
+
+    function compressPcImage(file, maxDim, quality, callback) {
+      var reader = new FileReader();
+      reader.onload = function (ev) {
+        var img = new Image();
+        img.onload = function () {
+          var w = img.width;
+          var h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          var canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          callback(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function setupDragAndPasteListeners() {
+      // Clipboard Ctrl+V paste anywhere on document
+      window.addEventListener('paste', function (e) {
+        var cd = e.clipboardData || (e.originalEvent && e.originalEvent.clipboardData);
+        if (!cd || !cd.items) return;
+        var files = [];
+        for (var i = 0; i < cd.items.length; i++) {
+          if (cd.items[i].type && cd.items[i].type.indexOf('image/') === 0) {
+            var f = cd.items[i].getAsFile();
+            if (f) files.push(f);
+          }
+        }
+        if (files.length > 0) {
+          e.preventDefault();
+          handlePcFiles(files);
+        }
+      });
+
+      var dz = document.getElementById('photoDropzone');
+      if (!dz) return;
+
+      dz.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        dz.classList.add('dragover');
+      });
+      dz.addEventListener('dragleave', function () {
+        dz.classList.remove('dragover');
+      });
+      dz.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          handlePcFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    function saveNewPhotosToDrive() {
+      var unsaved = getUnsavedPhotos();
+      if (!unsaved.length || !PHOTO_TARGET || isSavingDrive) return;
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+
+      isSavingDrive = true;
+      updateSaveToDriveButton();
+
+      var payload = {
+        noUrutTahun: PHOTO_TARGET.noUrutTahun,
+        tahun: PHOTO_TARGET.tahun,
+        uploader: 'PC Print Preview',
+        photos: unsaved.slice(0, 6).map(function (p) { return { dataUrl: p.src }; })
+      };
+
+      google.script.run
+        .withSuccessHandler(function (res) {
+          isSavingDrive = false;
+          for (var i = 0; i < activePhotos.length; i++) {
+            activePhotos[i].isLocalUnsaved = false;
+          }
+          if (res && typeof res.totalPhotos === 'number') {
+            INITIAL_PHOTO_TOTAL = res.totalPhotos;
+          }
+          renderPhotoGrid();
+          alert('✅ ' + (res ? res.saved : unsaved.length) + ' foto berhasil disimpan ke Google Drive & Kolom U (FOTO DOKUMENTASI)!');
+        })
+        .withFailureHandler(function (err) {
+          isSavingDrive = false;
+          updateSaveToDriveButton();
+          alert('❌ Gagal menyimpan foto ke Drive: ' + (err && err.message ? err.message : String(err)));
+        })
+        .uploadSttpPhotos(UPLOAD_TOKEN, payload);
+    }
+
     function syncMetaField(fieldKey, value) {
       var selector = '.js-field-' + fieldKey;
       var nodes = document.querySelectorAll(selector);
@@ -547,14 +920,47 @@
       } catch (e) { }
     }
 
-    function triggerAutoPrint() {
-      setTimeout(function () {
-        try {
-          window.print();
-        } catch (e) {
-          console.error("Auto-print error:", e);
+    function waitForAllImagesThenPrint() {
+      var imgs = Array.prototype.slice.call(document.querySelectorAll('img'));
+      var pending = imgs.filter(function (img) { return !img.complete; });
+
+      if (pending.length === 0) {
+        setTimeout(function () {
+          try { window.print(); } catch (e) { }
+        }, 350);
+        return;
+      }
+
+      var doneCount = 0;
+      var printed = false;
+      function checkDone() {
+        if (printed) return;
+        doneCount++;
+        if (doneCount >= pending.length) {
+          printed = true;
+          setTimeout(function () {
+            try { window.print(); } catch (e) { }
+          }, 250);
         }
-      }, 450);
+      }
+
+      pending.forEach(function (img) {
+        img.addEventListener('load', checkDone, { once: true });
+        img.addEventListener('error', checkDone, { once: true });
+      });
+
+      // Safety fallback timeout so slow images never block printing indefinitely
+      setTimeout(function () {
+        if (!printed) {
+          printed = true;
+          try { window.print(); } catch (e) { }
+        }
+      }, 2500);
+    }
+
+    function triggerAutoPrint() {
+      initPhotos();
+      waitForAllImagesThenPrint();
     }
 
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -566,4 +972,3 @@
 </body>
 
 </html>
-
