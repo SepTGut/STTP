@@ -1,0 +1,18 @@
+{
+  "name": "sttp-automation-system",
+  "version": "1.0.0",
+  "description": "Sistem Otomasi & Cetak Dokumen Surat Tanda Terima Penyerahan Produk (STTPP) PT Rekaindo Global Jasa",
+  "type": "module",
+  "scripts": {
+    "gas:push": "npx @google/clasp push --force",
+    "gas:pull": "npx @google/clasp pull",
+    "gas:watch": "npx @google/clasp push --watch",
+    "gas:open": "npx @google/clasp open",
+    "seal": "node scripts/seal_integrity.mjs",
+    "test:render": "node scripts/test_render_printsttp.mjs",
+    "test:parser": "node scripts/test_sttp_parser.mjs"
+  },
+  "author": "Setyo Guntur Samudro",
+  "license": "PROPRIETARY"
+}
+

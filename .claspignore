@@ -1,0 +1,10 @@
+**/**
+!appsscript.json
+!*.gs
+!*.js
+!*.html
+node_modules/**
+scripts/**
+scratch/**
+docs/**
+

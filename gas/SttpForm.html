@@ -1,0 +1,605 @@
+<!--
+  SttpForm.html
+  -------------
+  Client-side Material Design 3 form used by the Apps Script dialog to create
+  a multi-item STTPP document, save it to the STTP 2026 sheet, and open PrintSTTPP.html.
+-->
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+
+    :root {
+      --google-blue: #1a73e8;
+      --google-blue-dark: #174ea6;
+      --slate: #3c4043;
+      --slate-light: #747775;
+      --bg: #f8fafd;
+      --card: #ffffff;
+      --border: #e9eef6;
+      --border-strong: #dadce0;
+      --success: #188038;
+      --danger: #d93025;
+      --danger-bg: #fce8e6;
+      --radius: 16px;
+      --font-ui: 'Plus Jakarta Sans', 'Roboto', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'IBM Plex Mono', Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      color: var(--slate);
+      background: var(--bg);
+      margin: 0;
+      padding: 0 0 20px 0;
+    }
+
+    .google-bar {
+      height: 3.5px;
+      background: linear-gradient(90deg, #4285f4 0%, #ea4335 33%, #fbbc04 66%, #34a853 100%);
+    }
+
+    .header {
+      background: linear-gradient(135deg, #1a73e8, #174ea6);
+      color: #fff;
+      padding: 15px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(26, 115, 232, 0.3);
+    }
+
+    .header h1 {
+      font-size: 15px;
+      font-weight: 800;
+      margin: 0;
+    }
+
+    .header p {
+      margin: 2px 0 0 0;
+      font-size: 11px;
+      color: #d2e3fc;
+      font-weight: 500;
+    }
+
+    .content {
+      padding: 0 18px;
+    }
+
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08);
+    }
+
+    .section-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #202124;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      margin: 0 0 12px 0;
+      padding-bottom: 7px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .count-badge {
+      background: #e8f0fe;
+      color: #1a73e8;
+      border: 1px solid #d2e3fc;
+      font-size: 10.5px;
+      font-weight: 700;
+      border-radius: 9999px;
+      padding: 2px 10px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr;
+      gap: 10px 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #444746;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .field .hint {
+      font-weight: 400;
+      color: var(--slate-light);
+      text-transform: none;
+    }
+
+    input[type=text],
+    input[type=number] {
+      width: 100%;
+      padding: 7px 10px;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      color: #202124;
+      background: #fff;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+
+    input[type=text]:focus,
+    input[type=number]:focus {
+      border-color: #1a73e8;
+      box-shadow: 0 0 0 3px rgba(26, 115, 232, .16);
+    }
+
+    #inputKode,
+    #noSttpp {
+      font-family: var(--font-mono);
+    }
+
+    .item-row {
+      display: grid;
+      grid-template-columns: 1.1fr 2fr 0.65fr 0.75fr 1fr auto;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .btn-add {
+      padding: 8px 16px;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, #1a73e8, #185abc);
+      border: none;
+      border-radius: 9999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    #materialInfo {
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: 7px;
+      display: none;
+    }
+
+    #materialInfo.show {
+      display: block;
+    }
+
+    #materialInfo.ok {
+      color: var(--success);
+    }
+
+    #materialInfo.bad {
+      color: var(--slate-light);
+    }
+
+    #addItemError {
+      font-size: 11px;
+      color: var(--danger);
+      margin-top: 6px;
+      display: none;
+    }
+
+    .table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    thead th {
+      background: #f1f3f4;
+      color: #202124;
+      font-weight: 700;
+      font-size: 10.5px;
+      text-transform: uppercase;
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    tbody td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--slate);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    td.kode {
+      font-family: var(--font-mono);
+      color: #1a73e8;
+      font-weight: 600;
+    }
+
+    .empty-row td {
+      text-align: center;
+      color: var(--slate-light);
+      padding: 16px 8px;
+      font-style: italic;
+    }
+
+    .remove-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      color: var(--slate-light);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .remove-btn:hover {
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+
+    #errorMsg {
+      display: none;
+      background: var(--danger-bg);
+      color: var(--danger);
+      border: 1px solid #fad2cf;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 11.5px;
+      font-weight: 600;
+      margin: 10px 18px 0 18px;
+    }
+
+    #loading {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px;
+      font-size: 12px;
+    }
+
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border: 2px solid var(--border-strong);
+      border-top-color: #1a73e8;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .btn-submit {
+      margin: 12px 18px 0 18px;
+    }
+
+    .btn-submit button {
+      width: 100%;
+      padding: 11px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, #1a73e8, #185abc);
+      border: none;
+      border-radius: 9999px;
+      box-shadow: 0 2px 6px rgba(26, 115, 232, 0.35);
+      cursor: pointer;
+    }
+
+    .btn-submit button:disabled {
+      background: #bdc1c6;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="google-bar"></div>
+
+  <div class="header">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <polyline points="14 2 14 8 20 8"/>
+      <line x1="16" y1="13" x2="8" y2="13"/>
+      <line x1="16" y1="17" x2="8" y2="17"/>
+    </svg>
+    <div>
+      <h1>Surat Tanda Terima Penyerahan Produk (STTPP)</h1>
+      <p>Input multi-item otomatis ke sheet STTP 2026 &amp; cetak dokumen</p>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="section">
+      <div class="section-title">Informasi Header STTPP</div>
+      <div class="grid-3">
+        <div class="field">
+          <label>No. STTPP <span class="hint">(otomatis)</span></label>
+          <input type="text" id="noSttpp" placeholder="Memuat nomor...">
+        </div>
+        <div class="field">
+          <label>Proyek</label>
+          <input type="text" id="proyek" value="All" placeholder="All / 612 / SR">
+        </div>
+        <div class="field">
+          <label>PIC</label>
+          <input type="text" id="pic" value="Aang" placeholder="Nama PIC">
+        </div>
+        <div class="field">
+          <label>No. SJN <span class="hint">(opsional)</span></label>
+          <input type="text" id="noSjn" placeholder="Kosongkan jika belum ada">
+        </div>
+        <div class="field">
+          <label>No. Kontrak <span class="hint">(opsional)</span></label>
+          <input type="text" id="noKontrak" placeholder="Kosongkan jika belum ada">
+        </div>
+        <div class="field">
+          <label>Tanggal</label>
+          <input type="text" id="tanggal" readonly>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Tambah Barang / Material</div>
+      <div class="item-row">
+        <div class="field">
+          <label>Kode Material <span class="hint">(opsional)</span></label>
+          <input type="text" id="inputKode" onblur="lookupMaterial()" placeholder="Komat / kosongkan">
+        </div>
+        <div class="field">
+          <label>Deskripsi &amp; Spesifikasi</label>
+          <input type="text" id="inputSpek" placeholder="Nama / spesifikasi barang" onkeydown="if(event.key==='Enter'){event.preventDefault();addItem();}">
+        </div>
+        <div class="field">
+          <label>Jumlah</label>
+          <input type="number" id="inputQty" min="1" value="1" onkeydown="if(event.key==='Enter'){event.preventDefault();addItem();}">
+        </div>
+        <div class="field">
+          <label>Satuan</label>
+          <input type="text" id="inputSatuan" value="Pcs" placeholder="Pcs / Lbr / Set" onkeydown="if(event.key==='Enter'){event.preventDefault();addItem();}">
+        </div>
+        <div class="field">
+          <label>Keterangan</label>
+          <input type="text" id="inputKet" placeholder="Catatan (opsional)" onkeydown="if(event.key==='Enter'){event.preventDefault();addItem();}">
+        </div>
+        <button class="btn-add" onclick="addItem()">+ Tambah</button>
+      </div>
+      <div id="materialInfo"></div>
+      <div id="addItemError"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">
+        Daftar Item STTPP
+        <span class="count-badge" id="itemCount">0</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;">No</th>
+              <th>Kode Material</th>
+              <th>Deskripsi &amp; Spesifikasi</th>
+              <th style="text-align:center;">Jumlah</th>
+              <th style="text-align:center;">Satuan</th>
+              <th>Keterangan</th>
+              <th style="width:28px;"></th>
+            </tr>
+          </thead>
+          <tbody id="itemsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="errorMsg"></div>
+  <div id="loading">
+    <span class="spinner"></span>
+    <span>Menyimpan ke STTP 2026 &amp; menyiapkan dokumen cetak...</span>
+  </div>
+
+  <div class="btn-submit">
+    <button id="submitBtn" onclick="submitForm()">Simpan &amp; Cetak Dokumen STTPP</button>
+  </div>
+
+  <script>
+    var serverMeta = {};
+    var items = [];
+
+    google.script.run.withSuccessHandler(function (res) {
+      if (!res) return;
+      serverMeta = res;
+      document.getElementById('noSttpp').value = res.sttppNo || '';
+      document.getElementById('proyek').value = res.proyek || 'All';
+      document.getElementById('pic').value = res.pic || 'Aang';
+      document.getElementById('tanggal').value = res.tanggalIndo || '';
+    }).getGeneratedSttpNumbers();
+
+    function lookupMaterial() {
+      var kode = document.getElementById('inputKode').value.trim();
+      var infoDiv = document.getElementById('materialInfo');
+      if (!kode) {
+        infoDiv.className = '';
+        infoDiv.innerText = '';
+        return;
+      }
+      infoDiv.className = 'show';
+      infoDiv.innerText = 'Mencari di DataBase Material...';
+
+      google.script.run
+        .withSuccessHandler(function (mat) {
+          if (mat) {
+            document.getElementById('inputSpek').value = mat.nama || '';
+            if (mat.satuan) document.getElementById('inputSatuan').value = mat.satuan;
+            infoDiv.className = 'show ok';
+            infoDiv.innerText = '✓ Ditemukan: ' + mat.nama + ' (' + (mat.satuan || 'Pcs') + ')';
+          } else {
+            infoDiv.className = 'show bad';
+            infoDiv.innerText = 'ℹ Kode tidak ditemukan di DataBase — silakan isi Deskripsi & Satuan secara manual.';
+          }
+        })
+        .getMaterialByKode(kode);
+    }
+
+    function showAddItemError(msg) {
+      var el = document.getElementById('addItemError');
+      el.style.display = msg ? 'block' : 'none';
+      el.innerText = msg || '';
+    }
+
+    function addItem() {
+      var kode = document.getElementById('inputKode').value.trim();
+      var spek = document.getElementById('inputSpek').value.trim();
+      var qty = document.getElementById('inputQty').value;
+      var satuan = document.getElementById('inputSatuan').value.trim() || 'Pcs';
+      var ket = document.getElementById('inputKet').value.trim();
+
+      showAddItemError('');
+      if (!spek) {
+        showAddItemError('Deskripsi & Spesifikasi barang wajib diisi.');
+        return;
+      }
+      if (!qty || Number(qty) <= 0) {
+        showAddItemError('Jumlah harus lebih dari 0.');
+        return;
+      }
+
+      items.push({
+        kode: kode,
+        deskripsiSpesifikasi: spek,
+        qty: qty,
+        satuan: satuan,
+        keterangan: ket
+      });
+
+      renderItems();
+      document.getElementById('inputKode').value = '';
+      document.getElementById('inputSpek').value = '';
+      document.getElementById('inputQty').value = '1';
+      document.getElementById('inputKet').value = '';
+      document.getElementById('materialInfo').className = '';
+      document.getElementById('inputSpek').focus();
+    }
+
+    function removeItem(idx) {
+      items.splice(idx, 1);
+      renderItems();
+    }
+
+    function escapeHtml(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderItems() {
+      var body = document.getElementById('itemsBody');
+      body.innerHTML = '';
+      document.getElementById('itemCount').innerText = items.length;
+
+      if (items.length === 0) {
+        body.innerHTML = '<tr class="empty-row"><td colspan="7">Belum ada barang yang ditambahkan.</td></tr>';
+        return;
+      }
+
+      items.forEach(function (itm, idx) {
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+          '<td>' + (idx + 1) + '</td>' +
+          '<td class="kode">' + escapeHtml(itm.kode || '-') + '</td>' +
+          '<td>' + escapeHtml(itm.deskripsiSpesifikasi) + '</td>' +
+          '<td style="text-align:center;font-weight:700;">' + escapeHtml(itm.qty) + '</td>' +
+          '<td style="text-align:center;">' + escapeHtml(itm.satuan) + '</td>' +
+          '<td>' + escapeHtml(itm.keterangan) + '</td>' +
+          '<td><span class="remove-btn" onclick="removeItem(' + idx + ')">×</span></td>';
+        body.appendChild(tr);
+      });
+    }
+
+    renderItems();
+
+    function setError(msg) {
+      var el = document.getElementById('errorMsg');
+      el.style.display = msg ? 'block' : 'none';
+      el.innerText = msg || '';
+    }
+
+    function submitForm() {
+      if (items.length === 0) {
+        setError('Tambahkan minimal 1 barang terlebih dahulu.');
+        return;
+      }
+
+      setError('');
+      document.getElementById('loading').style.display = 'flex';
+      document.getElementById('submitBtn').disabled = true;
+
+      var payload = {
+        noSttpp: document.getElementById('noSttpp').value.trim(),
+        noUrutTahun: serverMeta.noUrutTahun,
+        noUrutBulan: serverMeta.noUrutBulan,
+        kodePejabat: serverMeta.kodePejabat,
+        kodeType: serverMeta.kodeType,
+        unit: serverMeta.unit,
+        bulan: serverMeta.bulan,
+        tahun: serverMeta.tahun,
+        ket: serverMeta.ket,
+        proyek: document.getElementById('proyek').value.trim() || 'All',
+        pic: document.getElementById('pic').value.trim() || 'Aang',
+        noSjn: document.getElementById('noSjn').value.trim(),
+        noKontrak: document.getElementById('noKontrak').value.trim(),
+        items: items
+      };
+
+      google.script.run
+        .withSuccessHandler(function (printData) {
+          google.script.run
+            .withSuccessHandler(function () {
+              google.script.host.close();
+            })
+            .openPrintView(printData);
+        })
+        .withFailureHandler(function (err) {
+          document.getElementById('loading').style.display = 'none';
+          document.getElementById('submitBtn').disabled = false;
+          setError('Gagal menyimpan STTPP: ' + err.message);
+        })
+        .submitSttpForm(payload);
+    }
+  </script>
+</body>
+
+</html>
+

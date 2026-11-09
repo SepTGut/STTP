@@ -1,0 +1,569 @@
+<!--
+  PrintSTTPP.html
+  ---------------
+  Server-rendered Apps Script HTML template for SURAT TANDA TERIMA PENYERAHAN PRODUK (STTPP).
+  Matches PT. Rekaindo Global Jasa's official STTPP landscape layout (15 rows per page).
+-->
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <title><?= (data && data.isBlank) ? 'Lembar STTPP Kosong' : ('Cetak STTPP - ' + ((data && data.header && data.header.noSttpp) || '')) ?></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Calibri:wght@400;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: Calibri, 'Segoe UI', 'Roboto', Arial, sans-serif;
+      font-size: 11.5px;
+      color: #000000;
+      background: #f1f3f4;
+    }
+
+    /* Screen-only control bar */
+    .toolbar {
+      width: 279.4mm;
+      margin: 14px auto;
+      padding: 10px 16px;
+      background: #ffffff;
+      border: 1px solid #dadce0;
+      border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(60, 64, 67, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: 'Plus Jakarta Sans', 'Roboto', sans-serif;
+    }
+
+    .toolbar-fields {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #3c4043;
+    }
+
+    .toolbar-field input {
+      padding: 5px 9px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-family: inherit;
+      width: 145px;
+      outline: none;
+    }
+
+    .toolbar-field input:focus {
+      border-color: #1a73e8;
+      box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.18);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .toolbar button {
+      padding: 9px 20px;
+      border: none;
+      font-weight: 700;
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 9999px;
+      transition: all 0.2s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btnPrint {
+      background: linear-gradient(135deg, #1a73e8, #185abc);
+      color: white;
+      box-shadow: 0 2px 6px rgba(26, 115, 232, 0.35);
+    }
+
+    .btnPrint:hover {
+      background: linear-gradient(135deg, #185abc, #174ea6);
+      transform: translateY(-1px);
+    }
+
+    .btnClose {
+      background: #ffffff;
+      color: #5f6368;
+      border: 1px solid #dadce0 !important;
+    }
+
+    .btnClose:hover {
+      background: #f8fafd;
+      color: #202124;
+    }
+
+    /* Physical Page Container (Landscape) */
+    .page {
+      width: 279.4mm;
+      min-height: 196mm;
+      margin: 10px auto 20px auto;
+      padding: 6mm 8mm 8mm 8mm;
+      background: #ffffff;
+      position: relative;
+      page-break-after: always;
+      border-radius: 4px;
+      box-shadow: 0 1px 4px rgba(60, 64, 67, 0.15);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    @page {
+      size: letter landscape;
+      margin: 6mm 8mm;
+    }
+
+    @media print {
+      html,
+      body {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .toolbar {
+        display: none !important;
+      }
+
+      .page {
+        width: 100% !important;
+        min-height: auto !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        page-break-after: always;
+        break-after: page;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+
+      .page:last-child,
+      .page:last-of-type {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+
+      .editable-val {
+        border-bottom: none !important;
+        background: transparent !important;
+      }
+    }
+
+    /* Top Header Section (Left: Logo & Company, Right: Document Metadata) */
+    .top-header-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 4px;
+    }
+
+    .top-header-table td {
+      vertical-align: top;
+      padding: 0;
+    }
+
+    .company-block {
+      width: 66%;
+      padding-left: 2px;
+    }
+
+    .logo-wrap {
+      margin-bottom: 4px;
+    }
+
+    .logo-image {
+      max-height: 54px;
+      width: auto;
+      display: block;
+      object-fit: contain;
+    }
+
+    .company-name {
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: #000000;
+    }
+
+    .company-address {
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: #000000;
+    }
+
+    .meta-block {
+      width: 34%;
+    }
+
+    .meta-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .meta-table td {
+      padding: 1.5px 2px;
+      font-size: 11.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: #000000;
+      vertical-align: middle;
+    }
+
+    .meta-label {
+      width: 78px;
+      white-space: nowrap;
+    }
+
+    .meta-colon {
+      width: 8px;
+      text-align: center;
+    }
+
+    .meta-val {
+      word-break: break-word;
+    }
+
+    .editable-val {
+      display: inline-block;
+      min-width: 120px;
+      outline: none;
+      border-bottom: 1px dashed transparent;
+    }
+
+    .editable-val:hover,
+    .editable-val:focus {
+      border-bottom: 1px dashed #1a73e8;
+      background: #f8fafd;
+    }
+
+    /* Title Section */
+    .doc-title-wrap {
+      text-align: center;
+      margin: 4px 0 8px 0;
+    }
+
+    .doc-title-main {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      line-height: 1.25;
+      margin: 0;
+      color: #000000;
+    }
+
+    .doc-title-sub {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      line-height: 1.25;
+      margin: 2px 0 0 0;
+      color: #000000;
+    }
+
+    /* Material Table */
+    .material {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      border: 1px solid #000000;
+    }
+
+    .material th {
+      border: 1px solid #000000;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 6px 5px;
+      text-align: center;
+      vertical-align: middle;
+      color: #000000;
+      background: #ffffff;
+    }
+
+    .material td {
+      border: 1px solid #000000;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 6px;
+      height: 22.5px;
+      vertical-align: middle;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      color: #000000;
+    }
+
+    .center {
+      text-align: center;
+    }
+
+    /* Bottom Signature Section */
+    .sign-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      margin-top: 16px;
+    }
+
+    .sign-table td {
+      width: 33.333%;
+      text-align: center;
+      vertical-align: top;
+      padding: 0 8px;
+    }
+
+    .sign-role {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #000000;
+      margin-bottom: 52px;
+    }
+
+    .sign-dots {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #000000;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Screen Toolbar for quick edits & printing -->
+  <div class="toolbar">
+    <div class="toolbar-fields">
+      <? if (!data || !data.isBlank) { ?>
+      <div class="toolbar-field">
+        <span>Tanggal:</span>
+        <input type="text" id="ctrlTanggal" value="<?= (data && data.header && data.header.tanggal) || '' ?>" oninput="syncMetaField('tanggal', this.value)" placeholder="cth: 5 November 2026">
+      </div>
+      <div class="toolbar-field">
+        <span>No. SJN:</span>
+        <input type="text" id="ctrlSjn" value="<?= (data && data.header && data.header.noSjn) || '' ?>" oninput="syncMetaField('sjn', this.value)" placeholder="Isi No. SJN (opsional)">
+      </div>
+      <div class="toolbar-field">
+        <span>No. Kontrak:</span>
+        <input type="text" id="ctrlKontrak" value="<?= (data && data.header && data.header.noKontrak) || '' ?>" oninput="syncMetaField('kontrak', this.value)" placeholder="Isi No. Kontrak (opsional)">
+      </div>
+      <? } else { ?>
+      <div class="toolbar-field">
+        <span>Mode Cetak Lembar Kosong (Blank Sheet STTPP - 15 Baris)</span>
+      </div>
+      <? } ?>
+    </div>
+    <div class="toolbar-actions">
+      <button class="btnPrint" onclick="window.print()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>PRINT DOKUMEN</span>
+      </button>
+      <button class="btnClose" onclick="closePreview()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <span>TUTUP</span>
+      </button>
+    </div>
+  </div>
+
+  <?
+  var groups = (data && data.groups) ? data.groups : [];
+  var pageSize = (data && data.pageSize) ? data.pageSize : 15;
+  var pageCounter = 0;
+
+  for (var g = 0; g < groups.length; g++) {
+    var group = groups[g];
+    var batches = group.batches || [];
+    if (batches.length === 0) continue;
+
+    for (var b = 0; b < batches.length; b++) {
+      var batch = batches[b];
+      var material = batch.material || [];
+      var jumlahHalaman = Math.max(1, Math.ceil(material.length / pageSize));
+
+      for (var p = 0; p < jumlahHalaman; p++) {
+        pageCounter++;
+        var mulai = p * pageSize;
+        var sampai = mulai + pageSize;
+        var pageMaterial = material.slice(mulai, sampai);
+        var blankRows = Math.max(0, pageSize - pageMaterial.length);
+  ?>
+
+  <div class="page">
+    <div>
+      <!-- Top Header: Company Identity (Left) + STTPP Document Info (Right) -->
+      <table class="top-header-table">
+        <tr>
+          <td class="company-block">
+            <div class="logo-wrap">
+              <img src="<?!= data.logo ?>" class="logo-image" alt="Logo REKA INKA Group">
+            </div>
+            <div class="company-name">PT. REKAINDO GLOBAL JASA</div>
+            <div class="company-address">Jl. Candi Sewu No.30 Madiun</div>
+          </td>
+          <td class="meta-block">
+            <table class="meta-table">
+              <tr>
+                <td class="meta-label">No. STTPP</td>
+                <td class="meta-colon">:</td>
+                <td class="meta-val"><span class="editable-val" contenteditable="true"><?= group.noSttpp || (data.header && data.header.noSttpp) || "" ?></span></td>
+              </tr>
+              <tr>
+                <td class="meta-label">Tanggal</td>
+                <td class="meta-colon">:</td>
+                <td class="meta-val"><span class="editable-val js-field-tanggal" contenteditable="true"><?= group.tanggal || (data.header && data.header.tanggal) || "" ?></span></td>
+              </tr>
+              <tr>
+                <td class="meta-label">No. SJN</td>
+                <td class="meta-colon">:</td>
+                <td class="meta-val"><span class="editable-val js-field-sjn" contenteditable="true"><?= group.noSjn || (data.header && data.header.noSjn) || "" ?></span></td>
+              </tr>
+              <tr>
+                <td class="meta-label">No. Kontrak</td>
+                <td class="meta-colon">:</td>
+                <td class="meta-val"><span class="editable-val js-field-kontrak" contenteditable="true"><?= group.noKontrak || (data.header && data.header.noKontrak) || "" ?></span></td>
+              </tr>
+              <tr>
+                <td class="meta-label">Proyek</td>
+                <td class="meta-colon">:</td>
+                <td class="meta-val"><span class="editable-val" contenteditable="true"><?= group.proyek || (data.header && data.header.proyek) || "" ?></span></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+
+      <!-- Document Title -->
+      <div class="doc-title-wrap">
+        <div class="doc-title-main">SURAT TANDA TERIMA PENYERAHAN PRODUK</div>
+        <div class="doc-title-sub">( STTPP )</div>
+      </div>
+
+      <!-- Material Table (15 rows per page) -->
+      <table class="material">
+        <thead>
+          <tr>
+            <th style="width: 11mm;">NO</th>
+            <th style="width: 36mm;">KODE MATERIAL</th>
+            <th style="width: 118mm;">DESKRIPSI &amp; SPESIFIKASI</th>
+            <th style="width: 21mm;">JUMLAH</th>
+            <th style="width: 22mm;">SATUAN</th>
+            <th style="width: 55mm;">KETERANGAN</th>
+          </tr>
+        </thead>
+        <tbody>
+          <? for (var i = 0; i < pageMaterial.length; i++) { var m = pageMaterial[i]; ?>
+          <tr>
+            <td class="center"><?= (data && data.isBlank) ? "" : (mulai + i + 1) ?></td>
+            <td class="center"><?= m.kode || "" ?></td>
+            <td><?= m.deskripsiSpesifikasi || "" ?></td>
+            <td class="center"><?= (m.qty !== undefined && m.qty !== null) ? m.qty : "" ?></td>
+            <td class="center"><?= m.satuan || "" ?></td>
+            <td><?= m.keterangan || "" ?></td>
+          </tr>
+          <? } ?>
+          <? for (var blank = 0; blank < blankRows; blank++) { ?>
+          <tr>
+            <td class="center">&nbsp;</td>
+            <td class="center">&nbsp;</td>
+            <td>&nbsp;</td>
+            <td class="center">&nbsp;</td>
+            <td class="center">&nbsp;</td>
+            <td>&nbsp;</td>
+          </tr>
+          <? } ?>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Bottom Signature Block -->
+    <table class="sign-table">
+      <tr>
+        <td>
+          <div class="sign-role">YANG MENYERAHKAN</div>
+          <div class="sign-dots">(....................................)</div>
+        </td>
+        <td>
+          <div class="sign-role">MENGETAHUI</div>
+          <div class="sign-dots">(....................................)</div>
+        </td>
+        <td>
+          <div class="sign-role">PENERIMA</div>
+          <div class="sign-dots">(....................................)</div>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <?
+      }
+    }
+  }
+  ?>
+
+  <script>
+    function syncMetaField(fieldKey, value) {
+      var selector = '.js-field-' + fieldKey;
+      var nodes = document.querySelectorAll(selector);
+      for (var i = 0; i < nodes.length; i++) {
+        nodes[i].textContent = value;
+      }
+    }
+
+    function closePreview() {
+      try {
+        if (typeof google !== 'undefined' && google.script && google.script.host) {
+          google.script.host.close();
+        } else {
+          window.close();
+        }
+      } catch (e) { }
+    }
+
+    function triggerAutoPrint() {
+      setTimeout(function () {
+        try {
+          window.print();
+        } catch (e) {
+          console.error("Auto-print error:", e);
+        }
+      }, 450);
+    }
+
+    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+      triggerAutoPrint();
+    } else {
+      window.addEventListener('DOMContentLoaded', triggerAutoPrint);
+    }
+  </script>
+</body>
+
+</html>
+

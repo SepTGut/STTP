@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #1a73e8;
+      --surface: #ffffff;
+      --background: #f8fafd;
+      --border: #e2e8f0;
+      --text-main: #0f172a;
+      --text-subtle: #64748b;
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --font-mono: 'IBM Plex Mono', monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--background);
+      color: var(--text-main);
+      padding-bottom: 20px;
+    }
+
+    .google-bar {
+      height: 3.5px;
+      background: linear-gradient(90deg, #4285f4 0%, #ea4335 33%, #fbbc04 66%, #34a853 100%);
+    }
+
+    .header {
+      background: linear-gradient(135deg, #1a73e8, #4f46e5);
+      color: #ffffff;
+      padding: 14px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .header h1 { font-size: 15px; font-weight: 800; }
+    .header p { font-size: 11px; color: #e0e7ff; margin-top: 2px; }
+
+    .content { padding: 14px 18px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 12px;
+    }
+
+    .field { margin-bottom: 10px; }
+    .field:last-child { margin-bottom: 0; }
+
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    input[type=text],
+    input[type=number] {
+      width: 100%;
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.15);
+    }
+
+    .hint {
+      font-size: 10.5px;
+      color: var(--text-subtle);
+      margin-top: 4px;
+    }
+
+    .preview-box {
+      background: #f1f5f9;
+      border: 1px dashed #cbd5e1;
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      margin-bottom: 12px;
+    }
+
+    .preview-label {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--text-subtle);
+      margin-bottom: 4px;
+    }
+
+    .preview-val {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--primary);
+      background: #ffffff;
+      padding: 3px 10px;
+      border-radius: 4px;
+      border: 1px solid #e2e8f0;
+      font-size: 12px;
+      display: inline-block;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 10px 16px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #ffffff;
+      background: linear-gradient(135deg, #1a73e8, #185abc);
+      border: none;
+      border-radius: 9999px;
+      cursor: pointer;
+    }
+
+    .status-banner {
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+      border-radius: 9999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      text-align: center;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="google-bar"></div>
+  <div class="header">
+    <div>
+      <h1>Pengaturan Master Nomor STTPP</h1>
+      <p>Konfigurasi nilai default &amp; format nomor dokumen STTPP otomatis</p>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="card">
+      <div class="field">
+        <label>Format Template No. STTPP</label>
+        <input type="text" id="template" oninput="updateLivePreview()">
+        <div class="hint">Variabel: <b>{noTahun}</b> (3-digit), <b>{noBulan}</b> (2-digit), <b>{pejabat}</b>, <b>{ket}</b>, <b>{unit}</b>, <b>{month}</b> (Romawi), <b>{year}</b></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>Kode Pejabat Default</label>
+          <input type="text" id="pejabat" value="REKA" oninput="updateLivePreview()">
+        </div>
+        <div class="field">
+          <label>Kode Type Default</label>
+          <input type="text" id="kodeType" value="GEN" oninput="updateLivePreview()">
+        </div>
+        <div class="field">
+          <label>Unit Default</label>
+          <input type="text" id="unit" value="PPO" oninput="updateLivePreview()">
+        </div>
+        <div class="field">
+          <label>Keterangan (KET) Default</label>
+          <input type="text" id="ket" value="STTP" oninput="updateLivePreview()">
+        </div>
+        <div class="field">
+          <label>Proyek Default</label>
+          <input type="text" id="defaultProyek" value="All">
+        </div>
+        <div class="field">
+          <label>PIC Default</label>
+          <input type="text" id="defaultPic" value="Aang">
+        </div>
+        <div class="field">
+          <label>No. Urut Tahun Mulai</label>
+          <input type="number" id="startNoTahun" min="1" value="598" oninput="updateLivePreview()">
+        </div>
+        <div class="field">
+          <label>No. Urut Bulan Mulai</label>
+          <input type="number" id="startNoBulan" min="1" value="4" oninput="updateLivePreview()">
+        </div>
+      </div>
+    </div>
+
+    <div class="preview-box">
+      <div class="preview-label">Pratinjau Hasil Nomor STTPP (Live Preview)</div>
+      <div id="previewSttpp" class="preview-val">-</div>
+    </div>
+
+    <button class="btn" onclick="saveSettings()" id="saveBtn">Simpan Pengaturan</button>
+    <div id="status" class="status-banner">✓ Pengaturan berhasil disimpan!</div>
+  </div>
+
+  <script>
+    google.script.run.withSuccessHandler(function (s) {
+      if (!s) return;
+      document.getElementById('template').value = s.template || '{noTahun}.{noBulan}/{pejabat}/{ket}/{unit}/{month}/{year}';
+      document.getElementById('pejabat').value = s.pejabat || 'REKA';
+      document.getElementById('kodeType').value = s.kodeType || 'GEN';
+      document.getElementById('unit').value = s.unit || 'PPO';
+      document.getElementById('ket').value = s.ket || 'STTP';
+      document.getElementById('defaultProyek').value = s.defaultProyek || 'All';
+      document.getElementById('defaultPic').value = s.defaultPic || 'Aang';
+      document.getElementById('startNoTahun').value = s.startNoTahun || '1';
+      document.getElementById('startNoBulan').value = s.startNoBulan || '1';
+      updateLivePreview();
+    }).getMasterSettings();
+
+    function updateLivePreview() {
+      var tpl = document.getElementById('template').value || '{noTahun}.{noBulan}/{pejabat}/{ket}/{unit}/{month}/{year}';
+      var noT = String(parseInt(document.getElementById('startNoTahun').value || '598', 10)).padStart(3, '0');
+      var noB = String(parseInt(document.getElementById('startNoBulan').value || '4', 10)).padStart(2, '0');
+      var pejabat = document.getElementById('pejabat').value || 'REKA';
+      var kodeType = document.getElementById('kodeType').value || 'GEN';
+      var unit = document.getElementById('unit').value || 'PPO';
+      var ket = document.getElementById('ket').value || 'STTP';
+      var roman = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'][new Date().getMonth()];
+      var year = new Date().getFullYear();
+
+      var out = tpl
+        .replace(/\{noTahun\}/g, noT)
+        .replace(/\{noBulan\}/g, noB)
+        .replace(/\{pejabat\}/g, pejabat)
+        .replace(/\{type\}/g, kodeType)
+        .replace(/\{ket\}/g, ket)
+        .replace(/\{unit\}/g, unit)
+        .replace(/\{month\}/g, roman)
+        .replace(/\{year\}/g, year);
+
+      document.getElementById('previewSttpp').textContent = out;
+    }
+
+    function saveSettings() {
+      var btn = document.getElementById('saveBtn');
+      btn.disabled = true;
+      var payload = {
+        template: document.getElementById('template').value,
+        pejabat: document.getElementById('pejabat').value,
+        kodeType: document.getElementById('kodeType').value,
+        unit: document.getElementById('unit').value,
+        ket: document.getElementById('ket').value,
+        defaultProyek: document.getElementById('defaultProyek').value,
+        defaultPic: document.getElementById('defaultPic').value,
+        startNoTahun: document.getElementById('startNoTahun').value,
+        startNoBulan: document.getElementById('startNoBulan').value
+      };
+      google.script.run.withSuccessHandler(function () {
+        btn.disabled = false;
+        var st = document.getElementById('status');
+        st.style.display = 'block';
+        setTimeout(function () { st.style.display = 'none'; }, 2500);
+      }).saveMasterSettings(payload);
+    }
+  </script>
+</body>
+</html>
+
