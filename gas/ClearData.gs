@@ -111,3 +111,4 @@ function clearAllSttpDataAndDrivePhotos() {
     trashedFiles: photoRes.trashedFiles
   };
 }
+
