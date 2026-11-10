@@ -351,8 +351,8 @@
           <input type="text" id="proyek" value="All" placeholder="All / 612 / SR">
         </div>
         <div class="field">
-          <label>PIC</label>
-          <input type="text" id="pic" value="Aang" placeholder="Nama PIC">
+          <label>PIC <span class="hint">(opsional)</span></label>
+          <input type="text" id="pic" value="" placeholder="Kosongkan jika belum ada">
         </div>
         <div class="field">
           <label>No. SJN <span class="hint">(opsional)</span></label>
@@ -441,7 +441,7 @@
       serverMeta = res;
       document.getElementById('noSttpp').value = res.sttppNo || '';
       document.getElementById('proyek').value = res.proyek || 'All';
-      document.getElementById('pic').value = res.pic || 'Aang';
+      document.getElementById('pic').value = res.pic || '';
       document.getElementById('tanggal').value = res.tanggalIndo || '';
     }).getGeneratedSttpNumbers();
 
@@ -577,7 +577,7 @@
         tahun: serverMeta.tahun,
         ket: serverMeta.ket,
         proyek: document.getElementById('proyek').value.trim() || 'All',
-        pic: document.getElementById('pic').value.trim() || 'Aang',
+        pic: document.getElementById('pic').value.trim(),
         noSjn: document.getElementById('noSjn').value.trim(),
         noKontrak: document.getElementById('noKontrak').value.trim(),
         items: items

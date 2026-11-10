@@ -149,6 +149,11 @@ var _masterSettingsCache = null;
 function getMasterSettings() {
   if (_masterSettingsCache) return _masterSettingsCache;
   var props = PropertiesService.getDocumentProperties();
+  var savedPic = props.getProperty('STTP_DEFAULT_PIC');
+  if (savedPic === 'Aang') {
+    savedPic = '';
+    try { props.setProperty('STTP_DEFAULT_PIC', ''); } catch (e) { }
+  }
   _masterSettingsCache = {
     template: props.getProperty('STTP_TEMPLATE') || '{noTahun}.{noBulan}/{pejabat}/{ket}/{unit}/{month}/{year}',
     pejabat: props.getProperty('STTP_PEJABAT') || 'REKA',
@@ -156,7 +161,7 @@ function getMasterSettings() {
     unit: props.getProperty('STTP_UNIT') || 'PPO',
     ket: props.getProperty('STTP_KET') || 'STTP',
     defaultProyek: props.getProperty('STTP_DEFAULT_PROYEK') || 'All',
-    defaultPic: props.getProperty('STTP_DEFAULT_PIC') || 'Aang',
+    defaultPic: (savedPic !== null && savedPic !== undefined) ? savedPic : '',
     startNoTahun: props.getProperty('STTP_START_NO_TAHUN') || '1',
     startNoBulan: props.getProperty('STTP_START_NO_BULAN') || '1'
   };
@@ -173,7 +178,7 @@ function saveMasterSettings(settings) {
     unit: String(settings.unit || 'PPO').trim(),
     ket: String(settings.ket || 'STTP').trim(),
     defaultProyek: String(settings.defaultProyek || 'All').trim(),
-    defaultPic: String(settings.defaultPic || 'Aang').trim(),
+    defaultPic: String(settings.defaultPic || '').trim(),
     startNoTahun: String(settings.startNoTahun || '1').trim(),
     startNoBulan: String(settings.startNoBulan || '1').trim()
   };
@@ -207,7 +212,7 @@ function getGeneratedSttpNumbers() {
   var nextTahunInt = parseInt(settings.startNoTahun, 10) || 1;
   var nextBulanInt = parseInt(settings.startNoBulan, 10) || 1;
   var lastProyek = settings.defaultProyek || "All";
-  var lastPic = settings.defaultPic || "Aang";
+  var lastPic = settings.defaultPic || "";
 
   try {
     if (typeof getNextSttpSequenceInfo === 'function') {

@@ -676,7 +676,7 @@ function getNextSttpSequenceInfo(targetDate) {
       nextNoTahun: defaultTahun,
       nextNoBulan: defaultBulan,
       lastProyek: settings.defaultProyek || "All",
-      lastPic: settings.defaultPic || "Aang"
+      lastPic: settings.defaultPic || ""
     };
   }
 
@@ -686,7 +686,7 @@ function getNextSttpSequenceInfo(targetDate) {
       nextNoTahun: defaultTahun,
       nextNoBulan: defaultBulan,
       lastProyek: settings.defaultProyek || "All",
-      lastPic: settings.defaultPic || "Aang"
+      lastPic: settings.defaultPic || ""
     };
   }
 
@@ -724,7 +724,7 @@ function getNextSttpSequenceInfo(targetDate) {
           nextNoTahun: seq.nextNoTahun,
           nextNoBulan: seq.nextNoBulan,
           lastProyek: String(row[schema.COL_PROYEK - 1] || settings.defaultProyek || "All").trim(),
-          lastPic: String(row[schema.COL_PIC - 1] || settings.defaultPic || "Aang").trim()
+          lastPic: settings.defaultPic || ""
         };
       }
     }
@@ -734,7 +734,7 @@ function getNextSttpSequenceInfo(targetDate) {
     nextNoTahun: defaultTahun,
     nextNoBulan: defaultBulan,
     lastProyek: settings.defaultProyek || "All",
-    lastPic: settings.defaultPic || "Aang"
+    lastPic: settings.defaultPic || ""
   };
 }
 
@@ -937,9 +937,7 @@ function applySttpGroupMetadataInMemory(sheet, row, rowData, schema, isNewGroup,
     }
     if (schema.COL_KET && !rowData[schema.COL_KET - 1]) rowData[schema.COL_KET - 1] = settings.ket || "STTP";
     if (!rowData[schema.COL_PIC - 1]) {
-      rowData[schema.COL_PIC - 1] = (prevInfo && prevInfo.anchorData && prevInfo.anchorData[schema.COL_PIC - 1])
-        ? prevInfo.anchorData[schema.COL_PIC - 1]
-        : (settings.defaultPic || "Aang");
+      rowData[schema.COL_PIC - 1] = settings.defaultPic || "";
     }
   } else if (prevInfo && prevInfo.anchorData) {
     // Inherit from the group anchor row
@@ -1695,7 +1693,7 @@ function submitSttpForm(formData) {
   var tahunNum = parseInt(formData.tahun, 10) || now.getFullYear();
   var proyek = String(formData.proyek || "All").trim();
   var ket = String(formData.ket || settings.ket || "STTP").trim();
-  var pic = String(formData.pic || settings.defaultPic || "Aang").trim();
+  var pic = String(formData.pic || settings.defaultPic || "").trim();
   var noSjn = String(formData.noSjn || "").trim();
   var noKontrak = String(formData.noKontrak || "").trim();
 

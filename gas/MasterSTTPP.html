@@ -185,7 +185,7 @@
         </div>
         <div class="field">
           <label>PIC Default</label>
-          <input type="text" id="defaultPic" value="Aang">
+          <input type="text" id="defaultPic" value="" placeholder="Kosongkan agar tidak otomatis">
         </div>
         <div class="field">
           <label>No. Urut Tahun Mulai</label>
@@ -216,7 +216,7 @@
       document.getElementById('unit').value = s.unit || 'PPO';
       document.getElementById('ket').value = s.ket || 'STTP';
       document.getElementById('defaultProyek').value = s.defaultProyek || 'All';
-      document.getElementById('defaultPic').value = s.defaultPic || 'Aang';
+      document.getElementById('defaultPic').value = s.defaultPic || '';
       document.getElementById('startNoTahun').value = s.startNoTahun || '1';
       document.getElementById('startNoBulan').value = s.startNoBulan || '1';
       updateLivePreview();

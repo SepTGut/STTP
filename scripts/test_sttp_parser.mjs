@@ -32,7 +32,7 @@ const sandbox = {
     unit: 'PPO',
     ket: 'STTP',
     defaultProyek: 'All',
-    defaultPic: 'Aang',
+    defaultPic: '',
     startNoTahun: '1',
     startNoBulan: '1'
   })
