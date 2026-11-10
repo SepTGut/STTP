@@ -130,6 +130,7 @@ assert.strictEqual(collapsedRow[schema20.COL_ITEM - 1], '1\n2\n3', 'ITEM joins w
 assert.strictEqual(collapsedRow[schema20.COL_KODE - 1], '22B58SP83101ASX00\n-\n22D17KU00015GCX00', 'KODE MATERIAL aligns line-by-line with - for empty kode');
 assert.strictEqual(collapsedRow[schema20.COL_DESKRIPSI - 1], 'Connector Housing\nSticker A3 Glossy\nSkun Fork');
 assert.strictEqual(collapsedRow[schema20.COL_QTY - 1], '2\n1\n10');
+assert.strictEqual(collapsedRow[schema20.COL_TOTAL - 1], 13, 'TOTAL column should sum all item quantities (2 + 1 + 10 = 13)');
 assert.strictEqual(collapsedRow[schema20.COL_SATUAN - 1], 'Pcs\nLbr\nPcs');
 
 const unpackedFromCollapsed = sandbox.parseRowIntoMaterialItems(collapsedRow, schema20);
@@ -280,6 +281,22 @@ assert.strictEqual(deletedCols.length, 1);
 assert.strictEqual(deletedCols[0].start, 13);
 assert.strictEqual(deletedCols[0].count, 2);
 console.log('✓ Test 11 Passed: cleanupDuplicateColumns successfully detects and deletes duplicate columns 13 and 14');
+
+// 12. Test multiline collapse sums QTY into TOTAL column and preserves all items
+const user5Rows = [
+  ['', new Date(2026, 10, 10), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Test', '', 1, 1, 'Pcs', '-'],
+  ['', new Date(2026, 10, 10), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Test 1', '', 1, 1, 'Pcs', '-'],
+  ['', new Date(2026, 10, 10), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 3, '', 'Test 2', '', 2, 2, 'Pcs', '-'],
+  ['', new Date(2026, 10, 10), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 4, '', 'Test 3', '', 3, 3, 'Pcs', '-'],
+  ['', new Date(2026, 10, 10), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 5, '', 'Test 4', '', 4, 4, 'Pcs', '-']
+];
+const userCollapsed = sandbox.collapseAndStandardizeSttpRowsInMemory_(user5Rows, schema20);
+assert.strictEqual(userCollapsed.collapsedRows.length, 1);
+const userRow = userCollapsed.collapsedRows[0];
+assert.strictEqual(userRow[schema20.COL_QTY - 1], '1\n1\n2\n3\n4', 'QTY must keep all item lines');
+assert.strictEqual(userRow[schema20.COL_TOTAL - 1], 11, 'TOTAL must calculate sum 1 + 1 + 2 + 3 + 4 = 11 instead of keeping only 1');
+console.log('✓ Test 12 Passed: Collapsing multi-row STTPP sums QTY [1, 1, 2, 3, 4] into TOTAL = 11');
+
 
 
 

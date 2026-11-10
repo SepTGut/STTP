@@ -641,6 +641,26 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, me
 
   packed[schema.COL_DESKRIPSI - 1] = descs.join("\n");
   packed[schema.COL_QTY - 1] = items.length === 1 ? (parseFloat(qtys[0]) || qtys[0]) : qtys.join("\n");
+
+  // Sum all numeric quantities for TOTAL column (Jumlah Total Dokumen)
+  if (schema.COL_TOTAL) {
+    var totalSum = 0;
+    var hasNumericQty = false;
+    for (var q = 0; q < qtys.length; q++) {
+      var cleanQ = String(qtys[q]).trim().replace(",", ".");
+      var num = parseFloat(cleanQ);
+      if (!isNaN(num)) {
+        totalSum += num;
+        hasNumericQty = true;
+      }
+    }
+    if (hasNumericQty) {
+      packed[schema.COL_TOTAL - 1] = Math.round(totalSum * 10000) / 10000;
+    } else {
+      packed[schema.COL_TOTAL - 1] = items.length === 1 ? (anchorRowData[schema.COL_TOTAL - 1] || "") : "";
+    }
+  }
+
   packed[schema.COL_SATUAN - 1] = satuans.join("\n");
 
   if (hasAnyKet) {
@@ -966,6 +986,9 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 
   sliceRange.setValues(outMatrix);
   sheet.getRange(groupStartRow, 1, 1, schema.TOTAL_COLS).setWrap(true).setVerticalAlignment("middle");
+  try {
+    sheet.autoResizeRows(groupStartRow, 1);
+  } catch (e) { }
 
   if (shiftedTrailingRowNum && focusCol) {
     try {
@@ -1474,6 +1497,30 @@ function onEdit(e) {
     }
   }
 
+  // Case F: Editing QTY directly -> auto-sync TOTAL on the row
+  if (col === schema.COL_QTY && schema.COL_TOTAL) {
+    var rawQ = String(cellStr || "").trim();
+    if (rawQ) {
+      var qLines = rawQ.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; });
+      var sumQ = 0;
+      var hasNum = false;
+      for (var qi = 0; qi < qLines.length; qi++) {
+        var nq = parseFloat(qLines[qi].replace(",", "."));
+        if (!isNaN(nq)) {
+          sumQ += nq;
+          hasNum = true;
+        }
+      }
+      if (hasNum) {
+        rowData[schema.COL_TOTAL - 1] = Math.round(sumQ * 10000) / 10000;
+        modified = true;
+      }
+    } else {
+      rowData[schema.COL_TOTAL - 1] = "";
+      modified = true;
+    }
+  }
+
   if (modified) {
     rowRange.setValues([rowData]);
   }
@@ -1879,6 +1926,9 @@ function submitSttpForm(formData) {
   var writeRange = sheet.getRange(targetStartRow, 1, 1, schema.TOTAL_COLS);
   writeRange.setValues([packedRow]);
   writeRange.setWrap(true).setVerticalAlignment("middle");
+  try {
+    sheet.autoResizeRows(targetStartRow, 1);
+  } catch (e) { }
 
   var noSttppStr = formData.noSttpp || formatSttppNumber({
     noUrutTahun: noTahunFormatted,

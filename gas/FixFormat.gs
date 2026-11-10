@@ -382,10 +382,12 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       newRow[schema.COL_DESKRIPSI - 1] = itm.deskripsiSpesifikasi || "";
       newRow[schema.COL_KERETA - 1] = row[schema.COL_KERETA - 1] || "";
 
-      var qNum = Number(itm.qty);
-      newRow[schema.COL_QTY - 1] = (itm.qty !== "" && !isNaN(qNum)) ? qNum : (itm.qty || "");
-      var rawTot = row[schema.COL_TOTAL - 1];
-      newRow[schema.COL_TOTAL - 1] = (rawTot !== "" && rawTot !== null && !/[A-Za-z]/.test(String(rawTot))) ? rawTot : "";
+      var qNum = Number(String(itm.qty || "").replace(",", "."));
+      var cleanQty = (itm.qty !== "" && !isNaN(qNum)) ? qNum : (itm.qty || "");
+      newRow[schema.COL_QTY - 1] = cleanQty;
+      if (schema.COL_TOTAL) {
+        newRow[schema.COL_TOTAL - 1] = cleanQty;
+      }
       newRow[schema.COL_SATUAN - 1] = normalizeSttpUomString(itm.satuan || "");
       newRow[schema.COL_KETERANGAN - 1] = itm.keterangan || "";
 
@@ -449,6 +451,9 @@ function expandActiveSttpRow() {
   }
 
   sheet.getRange(activeRow, 1, expandedSlice.length, schema.TOTAL_COLS).setValues(expandedSlice);
+  try {
+    sheet.autoResizeRows(activeRow, expandedSlice.length);
+  } catch (e) { }
   ss.toast("Baris STTPP dipecah menjadi " + items.length + " baris item. Akan otomatis digabung kembali saat Cetak / STTPP baru.", "Pecah Baris", 4);
 }
 
@@ -617,6 +622,11 @@ function applySttpVisualFormatting_(sheet, numRows, schema) {
   if (typeof repairRow3ColumnNumbers === "function") {
     repairRow3ColumnNumbers(sheet, schema);
   }
+
+  // Auto-resize row heights so multiline text/numbers are fully visible without being cut off
+  try {
+    sheet.autoResizeRows(STTP_START_ROW, numRows);
+  } catch (e) { }
 }
 
 /**
