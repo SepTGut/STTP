@@ -30,7 +30,7 @@ function clearAllSttpData() {
 
   var startRow = 4;
   var lastRow = sheet.getLastRow();
-  var lastCol = Math.max(sheet.getLastColumn(), 21);
+  var lastCol = sheet.getMaxColumns();
 
   if (lastRow < startRow) {
     Logger.log("Sheet STTP 2026 sudah kosong (tidak ada data di bawah Baris 3).");
@@ -61,11 +61,13 @@ function clearAllSttpPhotosOnly() {
 
   var startRow = 4;
   var lastRow = sheet.getLastRow();
+  var schema = (typeof getSttpColumnSchema === 'function') ? getSttpColumnSchema(sheet) : null;
+  var fotoCol = (schema && schema.COL_FOTO) ? schema.COL_FOTO : (sheet.getMaxColumns() >= 21 ? 21 : 20);
   var clearedCells = 0;
 
-  if (lastRow >= startRow && sheet.getMaxColumns() >= 21) {
+  if (lastRow >= startRow && sheet.getMaxColumns() >= fotoCol) {
     var numRows = lastRow - startRow + 1;
-    sheet.getRange(startRow, 21, numRows, 1).clearContent();
+    sheet.getRange(startRow, fotoCol, numRows, 1).clearContent();
     clearedCells = numRows;
   }
 

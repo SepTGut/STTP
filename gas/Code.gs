@@ -92,6 +92,9 @@ function onOpen() {
   if (typeof repairColASequentialNumbers === 'function') {
     repairColASequentialNumbers();
   }
+  if (typeof repairRow3ColumnNumbers === 'function') {
+    repairRow3ColumnNumbers();
+  }
 }
 
 // ============================================

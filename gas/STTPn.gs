@@ -1067,6 +1067,26 @@ function repairColASequentialNumbers(sheet) {
   } catch (e) { }
 }
 
+/**
+ * Ensures Row 3 column index numbers stay sequentially numbered (1 to schema.TOTAL_COLS)
+ * after columns are deleted or added.
+ */
+function repairRow3ColumnNumbers(sheet) {
+  try {
+    if (!sheet) {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      if (!ss) return;
+      sheet = getSttpSheet(ss);
+    }
+    if (!sheet) return;
+
+    var schema = getSttpColumnSchema(sheet);
+    var colNums = [];
+    for (var c = 1; c <= schema.TOTAL_COLS; c++) colNums.push(c);
+    sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
+  } catch (e) { }
+}
+
 // ============================================
 // HIGH-SPEED BATCH ON EDIT TRIGGER
 // ============================================
