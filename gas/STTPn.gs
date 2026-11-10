@@ -44,58 +44,13 @@ function getSttpSheet(ss) {
 
 /**
  * Returns the column mapping for the sheet, dynamically supporting:
- * - 21-column Schema (with Col M = ITEM, Col N = KODE MATERIAL, Col U = FOTO DOKUMENTASI)
- * - 20-column Hybrid Schema (with Col M = ITEM, Col N = KODE MATERIAL)
- * - 18-column Legacy Schema (before migration, where Col M = DESKRIPSI BARANG)
+ * - Dynamic Schema: Auto-detects columns from Row 1 / Row 2 headers (including presence or absence of Col K "KET")
+ * - 21-column Schema (with Col K = KET, Col M = ITEM, Col N = KODE MATERIAL, Col U = FOTO DOKUMENTASI)
+ * - 20-column Schema without KET (Col K = PIC, Col L = ITEM, Col M = KODE MATERIAL, Col T = FOTO DOKUMENTASI)
+ * - Legacy Schema (before migration, where ITEM / KODE were not yet separate)
  */
 function getSttpColumnSchema(sheet) {
-  var hasItemAndKode = false;
-  var hasFotoCol = false;
-  if (sheet) {
-    try {
-      var maxC = Math.max(sheet.getLastColumn(), 14);
-      var row1 = sheet.getRange(1, 1, 1, Math.min(maxC, 21)).getValues()[0];
-      var col13Header = String(row1[12] || "").trim().toUpperCase();
-      var col14Header = String(row1[13] || "").trim().toUpperCase();
-      var col21Header = row1.length >= 21 ? String(row1[20] || "").trim().toUpperCase() : "";
-      if (col13Header === "ITEM" || col14Header.indexOf("KODE") !== -1) {
-        hasItemAndKode = true;
-      }
-      if (col21Header.indexOf("FOTO") !== -1) {
-        hasFotoCol = true;
-      }
-    } catch (e) { }
-  }
-
-  if (hasItemAndKode) {
-    return {
-      isMigrated: true,
-      TOTAL_COLS: hasFotoCol ? 21 : 20,
-      COL_NO: 1,            // A: No
-      COL_TANGGAL: 2,       // B: TANGGAL
-      COL_NO_TAHUN: 3,      // C: NO URUT TAHUN
-      COL_NO_BULAN: 4,      // D: NO URUT BULAN
-      COL_PEJABAT: 5,       // E: KODE PEJABAT
-      COL_TYPE: 6,          // F: KODE TYPE
-      COL_UNIT: 7,          // G: UNIT
-      COL_BULAN: 8,         // H: BULAN
-      COL_TAHUN: 9,         // I: TAHUN
-      COL_PROYEK: 10,       // J: PROYEK
-      COL_KET: 11,          // K: KET
-      COL_PIC: 12,          // L: PIC
-      COL_ITEM: 13,         // M: ITEM
-      COL_KODE: 14,         // N: KODE MATERIAL
-      COL_DESKRIPSI: 15,    // O: DESKRIPSI BARANG
-      COL_KERETA: 16,       // P: KERETA
-      COL_QTY: 17,          // Q: QTY
-      COL_TOTAL: 18,        // R: TOTAL
-      COL_SATUAN: 19,       // S: SATUAN
-      COL_KETERANGAN: 20,   // T: KETERANGAN
-      COL_FOTO: hasFotoCol ? 21 : 0 // U: FOTO DOKUMENTASI
-    };
-  }
-
-  return {
+  var legacyFallbackSchema = {
     isMigrated: false,
     TOTAL_COLS: 18,
     COL_NO: 1,              // A: No
@@ -120,6 +75,110 @@ function getSttpColumnSchema(sheet) {
     COL_KETERANGAN: 18,     // R: KETERANGAN
     COL_FOTO: 0             // Not yet inserted
   };
+
+  if (!sheet) return legacyFallbackSchema;
+
+  try {
+    var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
+    var checkCols = Math.min(maxC, 30);
+    var range = sheet.getRange(1, 1, 2, checkCols);
+    var headerRows = range ? range.getValues() : [];
+    var r1 = (headerRows && headerRows[0]) ? headerRows[0] : [];
+    var r2 = (headerRows && headerRows[1]) ? headerRows[1] : [];
+
+    var d = {};
+    for (var c = 0; c < r1.length; c++) {
+      var colIdx = c + 1;
+      var h1 = String(r1[c] || "").trim().toUpperCase();
+      var h2 = String(r2[c] || "").trim().toUpperCase();
+      var text = (h1 + " " + h2).trim();
+
+      if (/^NO\.?$|^NO$/.test(h1) || /^NO\.?$/.test(text)) {
+        if (!d.COL_NO) d.COL_NO = colIdx;
+      } else if (text.indexOf("TANGGAL") !== -1 || text.indexOf("DATE") !== -1) {
+        if (!d.COL_TANGGAL) d.COL_TANGGAL = colIdx;
+      } else if (text.indexOf("URUT TAHUN") !== -1 || (text.indexOf("URUT") !== -1 && text.indexOf("TAHUN") !== -1)) {
+        d.COL_NO_TAHUN = colIdx;
+      } else if (text.indexOf("URUT BULAN") !== -1 || (text.indexOf("URUT") !== -1 && text.indexOf("BULAN") !== -1)) {
+        d.COL_NO_BULAN = colIdx;
+      } else if (text.indexOf("PEJABAT") !== -1) {
+        d.COL_PEJABAT = colIdx;
+      } else if (text.indexOf("TYPE") !== -1 || text.indexOf("TIPE") !== -1) {
+        d.COL_TYPE = colIdx;
+      } else if (text === "UNIT" || h1 === "UNIT") {
+        d.COL_UNIT = colIdx;
+      } else if (text.indexOf("BULAN") !== -1 && text.indexOf("URUT") === -1) {
+        d.COL_BULAN = colIdx;
+      } else if (text.indexOf("TAHUN") !== -1 && text.indexOf("URUT") === -1) {
+        d.COL_TAHUN = colIdx;
+      } else if (text.indexOf("PROYEK") !== -1 || text.indexOf("PROJECT") !== -1) {
+        d.COL_PROYEK = colIdx;
+      } else if (h1 === "KET" || h1 === "KET." || text === "KET" || text === "KET.") {
+        d.COL_KET = colIdx;
+      } else if (text.indexOf("PIC") !== -1) {
+        d.COL_PIC = colIdx;
+      } else if (h1 === "ITEM" || text === "ITEM") {
+        d.COL_ITEM = colIdx;
+      } else if (text.indexOf("KODE") !== -1) {
+        d.COL_KODE = colIdx;
+      } else if (text.indexOf("DESKRIPSI") !== -1 || text.indexOf("NAMA BARANG") !== -1) {
+        d.COL_DESKRIPSI = colIdx;
+      } else if (text.indexOf("KERETA") !== -1) {
+        d.COL_KERETA = colIdx;
+      } else if (text.indexOf("QTY") !== -1 || text.indexOf("JUMLAH") !== -1) {
+        d.COL_QTY = colIdx;
+      } else if (text.indexOf("TOTAL") !== -1) {
+        d.COL_TOTAL = colIdx;
+      } else if (text.indexOf("SATUAN") !== -1) {
+        d.COL_SATUAN = colIdx;
+      } else if (text.indexOf("KETERANGAN") !== -1) {
+        d.COL_KETERANGAN = colIdx;
+      } else if (text.indexOf("FOTO") !== -1 || text.indexOf("DOKUMENTASI") !== -1) {
+        d.COL_FOTO = colIdx;
+      }
+    }
+
+    if (d.COL_DESKRIPSI || d.COL_NO_TAHUN) {
+      var isMigrated = Boolean(d.COL_ITEM && d.COL_KODE);
+      var hasKet = Boolean(d.COL_KET);
+      var maxFoundCol = Math.max(
+        d.COL_FOTO || 0,
+        d.COL_KETERANGAN || 0,
+        d.COL_SATUAN || 0,
+        d.COL_DESKRIPSI || 0
+      );
+
+      return {
+        isMigrated: isMigrated,
+        TOTAL_COLS: maxFoundCol || (isMigrated ? (hasKet ? 21 : 20) : 18),
+        COL_NO: d.COL_NO || 1,
+        COL_TANGGAL: d.COL_TANGGAL || 2,
+        COL_NO_TAHUN: d.COL_NO_TAHUN || 3,
+        COL_NO_BULAN: d.COL_NO_BULAN || 4,
+        COL_PEJABAT: d.COL_PEJABAT || 5,
+        COL_TYPE: d.COL_TYPE || 6,
+        COL_UNIT: d.COL_UNIT || 7,
+        COL_BULAN: d.COL_BULAN || 8,
+        COL_TAHUN: d.COL_TAHUN || 9,
+        COL_PROYEK: d.COL_PROYEK || 10,
+        COL_KET: d.COL_KET || 0, // 0 if Column K was deleted!
+        COL_PIC: d.COL_PIC || (isMigrated ? (hasKet ? 12 : 11) : 12),
+        COL_ITEM: isMigrated ? (d.COL_ITEM || (hasKet ? 13 : 12)) : 0,
+        COL_KODE: isMigrated ? (d.COL_KODE || (hasKet ? 14 : 13)) : 0,
+        COL_DESKRIPSI: d.COL_DESKRIPSI || (isMigrated ? (hasKet ? 15 : 14) : 13),
+        COL_KERETA: d.COL_KERETA || (isMigrated ? (hasKet ? 16 : 15) : 14),
+        COL_QTY: d.COL_QTY || (isMigrated ? (hasKet ? 17 : 16) : 15),
+        COL_TOTAL: d.COL_TOTAL || (isMigrated ? (hasKet ? 18 : 17) : 16),
+        COL_SATUAN: d.COL_SATUAN || (isMigrated ? (hasKet ? 19 : 18) : 17),
+        COL_KETERANGAN: d.COL_KETERANGAN || (isMigrated ? (hasKet ? 20 : 19) : 18),
+        COL_FOTO: isMigrated ? (d.COL_FOTO || (hasKet ? 21 : 20)) : 0
+      };
+    }
+  } catch (e) {
+    Logger.log("getSttpColumnSchema dynamic scan note: " + e.message);
+  }
+
+  return legacyFallbackSchema;
 }
 
 /**
@@ -876,7 +935,7 @@ function applySttpGroupMetadataInMemory(sheet, row, rowData, schema, isNewGroup,
         ? prevInfo.anchorData[schema.COL_PROYEK - 1]
         : (settings.defaultProyek || "All");
     }
-    if (!rowData[schema.COL_KET - 1]) rowData[schema.COL_KET - 1] = settings.ket || "STTP";
+    if (schema.COL_KET && !rowData[schema.COL_KET - 1]) rowData[schema.COL_KET - 1] = settings.ket || "STTP";
     if (!rowData[schema.COL_PIC - 1]) {
       rowData[schema.COL_PIC - 1] = (prevInfo && prevInfo.anchorData && prevInfo.anchorData[schema.COL_PIC - 1])
         ? prevInfo.anchorData[schema.COL_PIC - 1]
@@ -895,12 +954,12 @@ function applySttpGroupMetadataInMemory(sheet, row, rowData, schema, isNewGroup,
       schema.COL_BULAN,
       schema.COL_TAHUN,
       schema.COL_PROYEK,
-      schema.COL_KET,
       schema.COL_PIC
     ];
+    if (schema.COL_KET) groupCols.push(schema.COL_KET);
     for (var g = 0; g < groupCols.length; g++) {
       var cIdx = groupCols[g] - 1;
-      if (anchor[cIdx] !== "" && anchor[cIdx] !== null && anchor[cIdx] !== undefined) {
+      if (cIdx >= 0 && anchor[cIdx] !== "" && anchor[cIdx] !== null && anchor[cIdx] !== undefined) {
         if (rowData[cIdx] === "" || rowData[cIdx] === null || rowData[cIdx] === undefined) {
           rowData[cIdx] = anchor[cIdx];
         }
@@ -1205,7 +1264,7 @@ function onEdit(e) {
   // Case E: Editing Group Metadata columns (PROYEK, PIC, TANGGAL, PEJABAT, UNIT, BULAN, TAHUN, KET)
   if (col === schema.COL_TANGGAL || col === schema.COL_PROYEK || col === schema.COL_PIC ||
       col === schema.COL_PEJABAT || col === schema.COL_TYPE || col === schema.COL_UNIT ||
-      col === schema.COL_BULAN || col === schema.COL_TAHUN || col === schema.COL_KET) {
+      col === schema.COL_BULAN || col === schema.COL_TAHUN || (schema.COL_KET && col === schema.COL_KET)) {
     var oldGroupNoTahun = String(rowData[schema.COL_NO_TAHUN - 1] || "").trim();
 
     if (col === schema.COL_TANGGAL && isValidDateObj(rowData[schema.COL_TANGGAL - 1])) {
@@ -1418,7 +1477,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
         bulan: row[schema.COL_BULAN - 1],
         tahun: row[schema.COL_TAHUN - 1],
         proyek: row[schema.COL_PROYEK - 1],
-        ket: row[schema.COL_KET - 1],
+        ket: schema.COL_KET ? row[schema.COL_KET - 1] : "STTP",
         pic: row[schema.COL_PIC - 1]
       };
     }
@@ -1690,7 +1749,7 @@ function submitSttpForm(formData) {
   anchorArr[schema.COL_BULAN - 1] = bulanRoman;
   anchorArr[schema.COL_TAHUN - 1] = tahunNum;
   anchorArr[schema.COL_PROYEK - 1] = proyek;
-  anchorArr[schema.COL_KET - 1] = ket;
+  if (schema.COL_KET) anchorArr[schema.COL_KET - 1] = ket;
   anchorArr[schema.COL_PIC - 1] = pic;
 
   var packedRow = packItemsIntoMultilineRowData_(anchorArr, materialList, targetStartRow, schema);

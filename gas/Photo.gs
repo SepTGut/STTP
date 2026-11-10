@@ -161,29 +161,30 @@ function ensureFotoColumnExists_(sheet) {
   if (!sheet) return null;
 
   var schema = ensureHybridColumnsExist(sheet);
-  if (schema && schema.COL_FOTO === 21) {
+  if (schema && schema.COL_FOTO > 0) {
     return schema;
   }
 
   try {
-    if (sheet.getMaxColumns() < 21) {
-      sheet.insertColumnAfter(20);
+    var targetFotoCol = (schema && schema.COL_KETERANGAN) ? (schema.COL_KETERANGAN + 1) : 21;
+    if (sheet.getMaxColumns() < targetFotoCol) {
+      sheet.insertColumnAfter(sheet.getMaxColumns());
     }
 
-    var col21Header = String(sheet.getRange(1, 21).getValue() || "").trim().toUpperCase();
-    if (col21Header.indexOf("FOTO") === -1) {
-      sheet.getRange(1, 21).setValue("FOTO DOKUMENTASI");
+    var colHeader = String(sheet.getRange(1, targetFotoCol).getValue() || "").trim().toUpperCase();
+    if (colHeader.indexOf("FOTO") === -1) {
+      sheet.getRange(1, targetFotoCol).setValue("FOTO DOKUMENTASI");
       try {
-        sheet.getRange(1, 21, 2, 1).mergeVertically();
+        sheet.getRange(1, targetFotoCol, 2, 1).mergeVertically();
       } catch (mergeErr) { }
-      sheet.getRange(3, 21).setValue(21);
+      sheet.getRange(3, targetFotoCol).setValue(targetFotoCol);
 
-      var hRange = sheet.getRange(1, 21, 3, 1);
+      var hRange = sheet.getRange(1, targetFotoCol, 3, 1);
       hRange.setHorizontalAlignment("center");
       hRange.setVerticalAlignment("middle");
       hRange.setFontWeight("bold");
       hRange.setBorder(true, true, true, true, true, true, "#000000", SpreadsheetApp.BorderStyle.SOLID);
-      sheet.setColumnWidth(21, 180);
+      sheet.setColumnWidth(targetFotoCol, 180);
     }
   } catch (e) {
     Logger.log("ensureFotoColumnExists_ note: " + e.message);
@@ -394,7 +395,7 @@ function getSttpListForMobile(k, query) {
           bulan: row[schema.COL_BULAN - 1],
           tahun: yrVal,
           proyek: row[schema.COL_PROYEK - 1],
-          ket: row[schema.COL_KET - 1],
+          ket: schema.COL_KET ? row[schema.COL_KET - 1] : "STTP",
           pic: row[schema.COL_PIC - 1]
         };
         var label = formatSttppNumber(meta);
@@ -517,7 +518,7 @@ function findSttpAnchorRow_(sheet, schema, targetNoUrutTahun, targetTahun) {
       unit: anchorRow[schema.COL_UNIT - 1],
       bulan: anchorRow[schema.COL_BULAN - 1],
       tahun: rowYr,
-      ket: anchorRow[schema.COL_KET - 1]
+      ket: schema.COL_KET ? anchorRow[schema.COL_KET - 1] : "STTP"
     });
 
     var candidate = {

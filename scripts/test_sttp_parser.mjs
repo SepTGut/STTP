@@ -189,6 +189,63 @@ assert.strictEqual(splitPhotoResult.expandedRows[1][schema21.COL_FOTO - 1], '', 
 assert.strictEqual(splitPhotoResult.expandedRows[2][schema21.COL_FOTO - 1], '', 'Item 3 row has empty COL_FOTO (no duplication)');
 console.log('✓ Test 9 Passed: Splitting multiline STTPP row keeps photo links on Item 1 row only');
 
+// 10. Test Schema & Operations when Column K (KET) is DELETED from spreadsheet
+const schemaWithoutKet = sandbox.getSttpColumnSchema({
+  getLastColumn: () => 20,
+  getRange: () => ({
+    getValues: () => [
+      [
+        'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+        'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'PIC',
+        'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA/TRAINSET', 'QTY', 'TOTAL', 'SATUAN', 'KETERANGAN', 'FOTO DOKUMENTASI'
+      ],
+      []
+    ]
+  })
+});
+
+assert.strictEqual(schemaWithoutKet.COL_KET, 0, 'COL_KET must be 0 when Column K is deleted');
+assert.strictEqual(schemaWithoutKet.COL_PIC, 11, 'PIC moves to Column 11');
+assert.strictEqual(schemaWithoutKet.COL_ITEM, 12, 'ITEM moves to Column 12');
+assert.strictEqual(schemaWithoutKet.COL_KODE, 13, 'KODE moves to Column 13');
+assert.strictEqual(schemaWithoutKet.COL_DESKRIPSI, 14, 'DESKRIPSI moves to Column 14');
+assert.strictEqual(schemaWithoutKet.COL_KERETA, 15, 'KERETA moves to Column 15');
+assert.strictEqual(schemaWithoutKet.COL_QTY, 16, 'QTY moves to Column 16');
+assert.strictEqual(schemaWithoutKet.COL_TOTAL, 17, 'TOTAL moves to Column 17');
+assert.strictEqual(schemaWithoutKet.COL_SATUAN, 18, 'SATUAN moves to Column 18');
+assert.strictEqual(schemaWithoutKet.COL_KETERANGAN, 19, 'KETERANGAN moves to Column 19');
+assert.strictEqual(schemaWithoutKet.COL_FOTO, 20, 'FOTO moves to Column 20');
+assert.strictEqual(schemaWithoutKet.TOTAL_COLS, 20, 'TOTAL_COLS becomes 20');
+
+// Test collapsing multi-row data with the 20-col schema (no KET column)
+const multiRowsNoKet = [
+  ['', new Date(2026, 10, 6), '602', 8, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'Aang', 1, '22B58SP83101ASX00', 'Connector Housing', '', 2, '', 'Pcs', 'Catatan 1', 'https://drive.google.com/file/d/1PhotoNoKet0001/view'],
+  ['', new Date(2026, 10, 6), '602', 8, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'Aang', 2, '', 'Sticker A3 Glossy', '', 1, '', 'Lbr', '', '']
+];
+
+const collapsedNoKetStats = sandbox.collapseAndStandardizeSttpRowsInMemory_(multiRowsNoKet, schemaWithoutKet);
+assert.strictEqual(collapsedNoKetStats.collapsedRows.length, 1);
+const collapsedNoKet = collapsedNoKetStats.collapsedRows[0];
+assert.strictEqual(collapsedNoKet.length, 20);
+assert.strictEqual(collapsedNoKet[schemaWithoutKet.COL_NO_TAHUN - 1], '602');
+assert.strictEqual(collapsedNoKet[schemaWithoutKet.COL_PIC - 1], 'Aang');
+assert.strictEqual(collapsedNoKet[schemaWithoutKet.COL_ITEM - 1], '1\n2');
+assert.strictEqual(collapsedNoKet[schemaWithoutKet.COL_DESKRIPSI - 1], 'Connector Housing\nSticker A3 Glossy');
+assert.strictEqual(collapsedNoKet[schemaWithoutKet.COL_FOTO - 1], 'https://drive.google.com/file/d/1PhotoNoKet0001/view');
+
+// Formatting STTPP number still uses default settings.ket = "STTP" even though COL_KET is 0!
+const formattedNoKet = sandbox.formatSttppNumber({
+  noUrutTahun: collapsedNoKet[schemaWithoutKet.COL_NO_TAHUN - 1],
+  noUrutBulan: collapsedNoKet[schemaWithoutKet.COL_NO_BULAN - 1],
+  kodePejabat: collapsedNoKet[schemaWithoutKet.COL_PEJABAT - 1],
+  kodeType: collapsedNoKet[schemaWithoutKet.COL_TYPE - 1],
+  unit: collapsedNoKet[schemaWithoutKet.COL_UNIT - 1],
+  bulan: collapsedNoKet[schemaWithoutKet.COL_BULAN - 1],
+  tahun: collapsedNoKet[schemaWithoutKet.COL_TAHUN - 1]
+});
+assert.strictEqual(formattedNoKet, '602.08/REKA/STTP/PPO/XI/2026', 'STTPP number format must remain valid 602.08/REKA/STTP/PPO/XI/2026 without Column K');
+console.log('✓ Test 10 Passed: Deleting Column K (KET) shifts all columns cleanly, auto-detects schema, and formats valid STTPP number');
+
 
 
 

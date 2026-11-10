@@ -267,7 +267,9 @@ function collapseAndStandardizeSttpRowsInMemory_(rawValues, schema) {
       anchorCopy[schema.COL_PROYEK - 1] = (row[schema.COL_PROYEK - 1] !== "" && row[schema.COL_PROYEK - 1] !== null)
         ? row[schema.COL_PROYEK - 1]
         : "All";
-      anchorCopy[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
+      if (schema.COL_KET) {
+        anchorCopy[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
+      }
 
       // Clear any shifted text in TOTAL column
       var totRaw = anchorCopy[schema.COL_TOTAL - 1];
@@ -371,7 +373,9 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       newRow[schema.COL_BULAN - 1] = row[schema.COL_BULAN - 1];
       newRow[schema.COL_TAHUN - 1] = row[schema.COL_TAHUN - 1] || 2026;
       newRow[schema.COL_PROYEK - 1] = row[schema.COL_PROYEK - 1] !== "" && row[schema.COL_PROYEK - 1] !== null ? row[schema.COL_PROYEK - 1] : "All";
-      newRow[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
+      if (schema.COL_KET) {
+        newRow[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
+      }
       newRow[schema.COL_PIC - 1] = row[schema.COL_PIC - 1];
       if (schema.COL_ITEM) newRow[schema.COL_ITEM - 1] = i + 1;
       if (schema.COL_KODE) newRow[schema.COL_KODE - 1] = itm.kode || "";
@@ -512,7 +516,7 @@ function standardizeSttpRowsInMemory_(values, schema) {
         bulan: row[schema.COL_BULAN - 1],
         tahun: row[schema.COL_TAHUN - 1] || 2026,
         proyek: (row[schema.COL_PROYEK - 1] !== "" && row[schema.COL_PROYEK - 1] !== null) ? row[schema.COL_PROYEK - 1] : "All",
-        ket: row[schema.COL_KET - 1] || "STTP",
+        ket: schema.COL_KET ? (row[schema.COL_KET - 1] || "STTP") : "STTP",
         pic: row[schema.COL_PIC - 1]
       };
     } else if (activeAnchorNoTahun) {
@@ -543,7 +547,7 @@ function standardizeSttpRowsInMemory_(values, schema) {
       if ((row[schema.COL_PROYEK - 1] === "" || row[schema.COL_PROYEK - 1] === null) && activeGroupMeta.proyek) {
         row[schema.COL_PROYEK - 1] = activeGroupMeta.proyek;
       }
-      if (!row[schema.COL_KET - 1]) row[schema.COL_KET - 1] = activeGroupMeta.ket;
+      if (schema.COL_KET && !row[schema.COL_KET - 1]) row[schema.COL_KET - 1] = activeGroupMeta.ket;
       if (!row[schema.COL_PIC - 1] && activeGroupMeta.pic) row[schema.COL_PIC - 1] = activeGroupMeta.pic;
       if (activeItemCounter > 1) syncedGroupRows++;
     }
@@ -604,13 +608,13 @@ function applySttpVisualFormatting_(sheet, numRows, schema) {
     schema.COL_BULAN,
     schema.COL_TAHUN,
     schema.COL_PROYEK,
-    schema.COL_KET,
     schema.COL_PIC,
     schema.COL_KERETA,
     schema.COL_QTY,
     schema.COL_TOTAL,
     schema.COL_SATUAN
   ];
+  if (schema.COL_KET) centerCols.push(schema.COL_KET);
   if (schema.COL_ITEM) centerCols.push(schema.COL_ITEM);
   if (schema.COL_KODE) centerCols.push(schema.COL_KODE);
 
@@ -645,6 +649,13 @@ function applySttpVisualFormatting_(sheet, numRows, schema) {
   sheet.getRange(STTP_START_ROW, schema.COL_NO_TAHUN, numRows, 1).setNumberFormat("@");
 
   fullRange.setBorder(true, true, true, true, true, true, "#D1D5DB", SpreadsheetApp.BorderStyle.SOLID);
+
+  // Keep Row 3 column index numbers sequential (1 to schema.TOTAL_COLS)
+  try {
+    var colNums = [];
+    for (var cn = 1; cn <= schema.TOTAL_COLS; cn++) colNums.push(cn);
+    sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
+  } catch (cnErr) { }
 }
 
 /**
