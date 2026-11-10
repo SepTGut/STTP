@@ -117,10 +117,10 @@ function getSttpColumnSchema(sheet) {
         d.COL_KET = colIdx;
       } else if (text.indexOf("PIC") !== -1) {
         d.COL_PIC = colIdx;
-      } else if (h1 === "ITEM" || text === "ITEM") {
-        d.COL_ITEM = colIdx;
-      } else if (text.indexOf("KODE") !== -1) {
-        d.COL_KODE = colIdx;
+      } else if (text.indexOf("ITEM") !== -1) {
+        if (!d.COL_ITEM) d.COL_ITEM = colIdx;
+      } else if (text.indexOf("KODE") !== -1 && text.indexOf("PEJABAT") === -1 && text.indexOf("TYPE") === -1 && text.indexOf("TIPE") === -1) {
+        if (!d.COL_KODE) d.COL_KODE = colIdx;
       } else if (text.indexOf("DESKRIPSI") !== -1 || text.indexOf("NAMA BARANG") !== -1) {
         d.COL_DESKRIPSI = colIdx;
       } else if (text.indexOf("KERETA") !== -1) {
@@ -182,40 +182,141 @@ function getSttpColumnSchema(sheet) {
 }
 
 /**
- * Ensures the sheet has the 20-column schema (inserts ITEM at Col M & KODE MATERIAL at Col N if not yet migrated).
+ * Detects and removes accidental duplicate ITEM and KODE MATERIAL columns
+ * caused by legacy schema migrations.
+ */
+function cleanupDuplicateColumns(sheet) {
+  try {
+    if (!sheet) {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      if (!ss) return false;
+      sheet = getSttpSheet(ss);
+    }
+    if (!sheet) return false;
+
+    var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
+    var checkCols = Math.min(maxC, 30);
+    var headers = sheet.getRange(1, 1, 2, checkCols).getValues();
+
+    var itemCols = [];
+    var kodeCols = [];
+
+    for (var c = 0; c < checkCols; c++) {
+      var colIdx = c + 1;
+      var h1 = String(headers[0][c] || "").trim().toUpperCase();
+      var h2 = String(headers[1][c] || "").trim().toUpperCase();
+      var text = (h1 + " " + h2).trim();
+
+      if (text.indexOf("ITEM") !== -1) {
+        itemCols.push(colIdx);
+      } else if (text.indexOf("KODE") !== -1 && text.indexOf("PEJABAT") === -1 && text.indexOf("TYPE") === -1 && text.indexOf("TIPE") === -1) {
+        kodeCols.push(colIdx);
+      }
+    }
+
+    var removed = false;
+
+    // Pattern 1: Col 12 has ITEM (e.g. ITEM (SemiOto)), Col 13 is ITEM, Col 14 is KODE MATERIAL, Col 15 is KODE MATERIAL
+    // The inserted duplicate columns are Col 13 and Col 14 (Columns M and N).
+    if (itemCols.length >= 2 && kodeCols.length >= 2) {
+      if (itemCols.indexOf(12) !== -1 && itemCols.indexOf(13) !== -1 &&
+          kodeCols.indexOf(14) !== -1 && kodeCols.indexOf(15) !== -1) {
+        Logger.log("cleanupDuplicateColumns: Removing duplicate columns 13 and 14 (M and N)");
+        sheet.deleteColumns(13, 2);
+        removed = true;
+      } else if (itemCols.indexOf(13) !== -1 && kodeCols.indexOf(14) !== -1) {
+        sheet.deleteColumns(13, 2);
+        removed = true;
+      }
+    }
+
+    if (removed) {
+      // Standardize header on Col 12 to "ITEM"
+      try {
+        sheet.getRange(1, 12).setValue("ITEM");
+        sheet.getRange(2, 12).setValue("");
+        sheet.getRange(1, 12, 2, 1).mergeVertically();
+      } catch (e) { }
+
+      repairRow3ColumnNumbers(sheet);
+      return true;
+    }
+  } catch (e) {
+    Logger.log("cleanupDuplicateColumns note: " + e.message);
+  }
+  return false;
+}
+
+function runCleanupDuplicateColumnsUi() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = getSttpSheet(ss);
+  if (!sheet) {
+    SpreadsheetApp.getUi().alert("Sheet STTP tidak ditemukan.");
+    return;
+  }
+  var success = cleanupDuplicateColumns(sheet);
+  if (success) {
+    SpreadsheetApp.getUi().alert("Berhasil! Kolom duplikat (ITEM & KODE MATERIAL) telah dibersihkan dan nomor kolom telah dirapikan kembali ke 20 kolom.");
+  } else {
+    SpreadsheetApp.getUi().alert("Tidak ditemukan kolom duplikat. Struktur kolom sudah benar.");
+  }
+}
+
+/**
+ * Ensures the sheet has the 20-column schema (inserts ITEM & KODE MATERIAL if not yet migrated).
  */
 function ensureHybridColumnsExist(sheet) {
   if (!sheet) sheet = getSttpSheet();
   if (!sheet) return null;
 
-  var schema = getSttpColumnSchema(sheet);
-  if (schema.isMigrated) return schema;
+  // First, remove any accidental duplicate columns if present
+  cleanupDuplicateColumns(sheet);
 
-  // Insert 2 columns before Column 13 (DESKRIPSI BARANG)
-  sheet.insertColumnsBefore(13, 2);
+  var schema = getSttpColumnSchema(sheet);
+  if (schema.isMigrated || (schema.COL_ITEM > 0 && schema.COL_KODE > 0)) return schema;
+
+  // Scan headers to ensure no ITEM or KODE column already exists anywhere
+  var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
+  var checkCols = Math.min(maxC, 30);
+  var headers = sheet.getRange(1, 1, 2, checkCols).getValues();
+  var foundItem = false;
+  var foundKode = false;
+  for (var c = 0; c < checkCols; c++) {
+    var h = (String(headers[0][c] || "") + " " + String(headers[1][c] || "")).toUpperCase();
+    if (h.indexOf("ITEM") !== -1) foundItem = true;
+    if (h.indexOf("KODE") !== -1 && h.indexOf("PEJABAT") === -1 && h.indexOf("TYPE") === -1 && h.indexOf("TIPE") === -1) {
+      foundKode = true;
+    }
+  }
+
+  // If already present, never insert duplicate columns
+  if (foundItem || foundKode) {
+    return schema;
+  }
+
+  // Only insert 2 columns if BOTH ITEM and KODE are completely absent and DESKRIPSI is present
+  var insertPos = schema.COL_DESKRIPSI > 0 ? schema.COL_DESKRIPSI : 13;
+  sheet.insertColumnsBefore(insertPos, 2);
 
   // Set Headers on Row 1 & Row 2 and merge vertically like adjacent columns
-  sheet.getRange(1, 13).setValue("ITEM");
-  sheet.getRange(1, 14).setValue("KODE MATERIAL");
+  sheet.getRange(1, insertPos).setValue("ITEM");
+  sheet.getRange(1, insertPos + 1).setValue("KODE MATERIAL");
   try {
-    sheet.getRange(1, 13, 2, 1).mergeVertically();
-    sheet.getRange(1, 14, 2, 1).mergeVertically();
+    sheet.getRange(1, insertPos, 2, 1).mergeVertically();
+    sheet.getRange(1, insertPos + 1, 2, 1).mergeVertically();
   } catch (e) { }
 
-  // Update column index numbers on Row 3 (1 to 20)
-  var colNums = [];
-  for (var c = 1; c <= 20; c++) colNums.push(c);
-  sheet.getRange(3, 1, 1, 20).setValues([colNums]);
+  repairRow3ColumnNumbers(sheet);
 
   // Style the new headers to match the table header
-  var headerRange = sheet.getRange(1, 13, 3, 2);
+  var headerRange = sheet.getRange(1, insertPos, 3, 2);
   headerRange.setHorizontalAlignment("center");
   headerRange.setVerticalAlignment("middle");
   headerRange.setFontWeight("bold");
   headerRange.setBorder(true, true, true, true, true, true, "#000000", SpreadsheetApp.BorderStyle.SOLID);
 
-  sheet.setColumnWidth(13, 55);  // ITEM
-  sheet.setColumnWidth(14, 150); // KODE MATERIAL
+  sheet.setColumnWidth(insertPos, 55);      // ITEM
+  sheet.setColumnWidth(insertPos + 1, 150); // KODE MATERIAL
 
   return getSttpColumnSchema(sheet);
 }
@@ -1084,6 +1185,11 @@ function repairRow3ColumnNumbers(sheet) {
     var colNums = [];
     for (var c = 1; c <= schema.TOTAL_COLS; c++) colNums.push(c);
     sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
+
+    var maxCols = sheet.getMaxColumns();
+    if (maxCols > schema.TOTAL_COLS) {
+      sheet.getRange(3, schema.TOTAL_COLS + 1, 1, maxCols - schema.TOTAL_COLS).clearContent();
+    }
   } catch (e) { }
 }
 

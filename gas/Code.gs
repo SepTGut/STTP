@@ -58,7 +58,8 @@ function onOpen() {
     .addItem('📐 Gabungkan ke Multiline & Perbaiki Format Sheet (Fix Format)', 'fixFormat')
     .addItem('🔓 Pecah Baris STTPP Aktif (Edit per Item)', 'expandActiveSttpRow')
     .addItem('🔀 Pecah Semua Baris Multiline (Bulk Split)', 'migrateAndSplitMultilineSttp')
-    .addItem('🧹 Bersihkan Baris Kosong', 'cleanOrphanedRows');
+    .addItem('🧹 Bersihkan Baris Kosong', 'cleanOrphanedRows')
+    .addItem('🧹 Bersihkan Kolom Duplikat (ITEM & KODE)', 'runCleanupDuplicateColumnsUi');
 
   var helpMenu = ui.createMenu('📖 Bantuan & Informasi')
     .addItem('📗 Panduan Penggunaan Spreadsheet STTPP', 'openSpreadsheetTutorialDialog')
@@ -84,6 +85,11 @@ function onOpen() {
     .addItem('➕ Loncat ke Baris Baru Kosong (Siap Ketik)', 'goToNextEmptyRow')
     .addToUi();
 
+  if (typeof cleanupDuplicateColumns === 'function') {
+    try {
+      cleanupDuplicateColumns();
+    } catch (e) { }
+  }
   if (typeof ensureFotoColumnExists_ === 'function') {
     try {
       ensureFotoColumnExists_();

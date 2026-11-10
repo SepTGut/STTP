@@ -246,6 +246,42 @@ const formattedNoKet = sandbox.formatSttppNumber({
 assert.strictEqual(formattedNoKet, '602.08/REKA/STTP/PPO/XI/2026', 'STTPP number format must remain valid 602.08/REKA/STTP/PPO/XI/2026 without Column K');
 console.log('✓ Test 10 Passed: Deleting Column K (KET) shifts all columns cleanly, auto-detects schema, and formats valid STTPP number');
 
+// 11. Test cleanupDuplicateColumns removes duplicate ITEM (Col 13) & KODE MATERIAL (Col 14)
+let deletedCols = [];
+let setValuesLog = [];
+const mockDuplicateSheet = {
+  getLastColumn: () => 22,
+  getMaxColumns: () => 22,
+  deleteColumns: (start, count) => {
+    deletedCols.push({ start, count });
+  },
+  getRange: (r, c, nr, nc) => ({
+    getValues: () => [
+      [
+        'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+        'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'PIC',
+        'ITEM (SemiOto)', 'ITEM', 'KODE MATERIAL', 'KODE MATERIAL', 'DESKRIPSI BARANG',
+        'KERETA/TRAINSET', 'QTY', 'TOTAL', 'SATUAN', 'KETERANGAN', 'FOTO DOKUMENTASI'
+      ],
+      []
+    ],
+    setValue: (val) => {
+      setValuesLog.push({ r, c, val });
+    },
+    setValues: () => {},
+    mergeVertically: () => {},
+    clearContent: () => {}
+  })
+};
+
+const cleanupSuccess = sandbox.cleanupDuplicateColumns(mockDuplicateSheet);
+assert.strictEqual(cleanupSuccess, true, 'cleanupDuplicateColumns must return true when duplicates found');
+assert.strictEqual(deletedCols.length, 1);
+assert.strictEqual(deletedCols[0].start, 13);
+assert.strictEqual(deletedCols[0].count, 2);
+console.log('✓ Test 11 Passed: cleanupDuplicateColumns successfully detects and deletes duplicate columns 13 and 14');
+
+
 
 
 
