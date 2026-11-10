@@ -14,16 +14,7 @@
  */
 function clearAllSttpData() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("STTP 2026");
-  if (!sheet) {
-    var sheets = ss.getSheets();
-    for (var i = 0; i < sheets.length; i++) {
-      if (sheets[i].getName().toLowerCase().indexOf("sttp") !== -1) {
-        sheet = sheets[i];
-        break;
-      }
-    }
-  }
+  var sheet = (typeof getSttpSheet === 'function') ? getSttpSheet(ss) : ss.getSheetByName("STTP 2026");
   if (!sheet) {
     throw new Error('Sheet "STTP 2026" tidak ditemukan.');
   }
@@ -54,7 +45,7 @@ function clearAllSttpData() {
  */
 function clearAllSttpPhotosOnly() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("STTP 2026");
+  var sheet = (typeof getSttpSheet === 'function') ? getSttpSheet(ss) : ss.getSheetByName("STTP 2026");
   if (!sheet) {
     throw new Error('Sheet "STTP 2026" tidak ditemukan.');
   }

@@ -959,9 +959,8 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
   }
 
   while (outMatrix.length < totalReadRows) {
-    var emptyRowNum = groupStartRow + outMatrix.length;
     var emptyRow = new Array(schema.TOTAL_COLS);
-    clearSttpRowInMemory(emptyRow, emptyRowNum);
+    clearSttpRowInMemory(emptyRow);
     outMatrix.push(emptyRow);
   }
 
@@ -1070,9 +1069,13 @@ function applySttpGroupMetadataInMemory(sheet, row, rowData, schema, isNewGroup,
 }
 
 /**
- * FAST BATCH GROUP SYNC: Updates downstream rows sharing the same NO URUT TAHUN in 1 setValues call.
+ * FAST BATCH GROUP SYNC: Updates 1 or more columns across downstream rows sharing the same NO URUT TAHUN in 1 batch read/write.
  */
-function syncDownstreamSttpGroupMetadata(sheet, row, col, newValue, currentNoTahun, schema) {
+function syncDownstreamSttpColumns_(sheet, row, colValueMap, currentNoTahun, schema) {
+  if (!colValueMap) return;
+  var cols = Object.keys(colValueMap).map(function (k) { return parseInt(k, 10); }).filter(function (c) { return !isNaN(c) && c > 0; });
+  if (cols.length === 0) return;
+
   if (!schema) schema = getSttpColumnSchema(sheet);
   var maxLookahead = 30;
   var maxRow = sheet.getLastRow();
@@ -1084,37 +1087,52 @@ function syncDownstreamSttpGroupMetadata(sheet, row, col, newValue, currentNoTah
     : String(sheet.getRange(row, schema.COL_NO_TAHUN).getValue() || "").trim();
   if (!targetNoTahun) return;
 
-  var minCol = Math.min(schema.COL_NO_TAHUN, col);
-  var maxCol = Math.max(schema.COL_NO_TAHUN, col);
+  var allCols = cols.concat([schema.COL_NO_TAHUN]);
+  var minCol = Math.min.apply(null, allCols);
+  var maxCol = Math.max.apply(null, allCols);
   var numColsToRead = maxCol - minCol + 1;
   var sliceRange = sheet.getRange(row + 1, minCol, count, numColsToRead);
   var dataBlock = sliceRange.getValues();
   var formulaBlock = sliceRange.getFormulas();
   var noTahunOffset = schema.COL_NO_TAHUN - minCol;
-  var targetOffset = col - minCol;
-  var targetColVals = new Array(count);
-  var hasChanges = false;
 
-  var scannedCount = 0;
+  var matchedCount = 0;
   for (var i = 0; i < count; i++) {
     var rNoTahun = dataBlock[i][noTahunOffset] ? String(dataBlock[i][noTahunOffset]).trim() : "";
-    var existingTargetVal = formulaBlock[i][targetOffset] || dataBlock[i][targetOffset];
-    targetColVals[i] = [existingTargetVal];
-    scannedCount++;
     if (rNoTahun === targetNoTahun) {
-      targetColVals[i][0] = newValue;
-      hasChanges = true;
+      matchedCount = i + 1;
     } else if (rNoTahun !== "") {
       break;
     }
   }
 
-  if (hasChanges) {
-    sheet.getRange(row + 1, col, scannedCount, 1).setValues(targetColVals.slice(0, scannedCount));
+  if (matchedCount <= 0) return;
+
+  for (var r = 0; r < matchedCount; r++) {
+    for (var c = 0; c < numColsToRead; c++) {
+      if (formulaBlock[r][c]) {
+        dataBlock[r][c] = formulaBlock[r][c];
+      }
+    }
+    var rNoT = dataBlock[r][noTahunOffset] ? String(dataBlock[r][noTahunOffset]).trim() : "";
+    if (rNoT === targetNoTahun) {
+      for (var k = 0; k < cols.length; k++) {
+        var colNum = cols[k];
+        dataBlock[r][colNum - minCol] = colValueMap[colNum];
+      }
+    }
   }
+
+  sheet.getRange(row + 1, minCol, matchedCount, numColsToRead).setValues(dataBlock.slice(0, matchedCount));
 }
 
-function clearSttpRowInMemory(rowData, row) {
+function syncDownstreamSttpGroupMetadata(sheet, row, col, newValue, currentNoTahun, schema) {
+  var map = {};
+  map[col] = newValue;
+  syncDownstreamSttpColumns_(sheet, row, map, currentNoTahun, schema);
+}
+
+function clearSttpRowInMemory(rowData) {
   for (var c = 0; c < rowData.length; c++) {
     rowData[c] = "";
   }
@@ -1124,7 +1142,7 @@ function clearSttpRowInMemory(rowData, row) {
  * Repairs Column A ("No") across all data rows so active rows have clean sequential integers (1, 2, 3...)
  * and empty rows are blank "", eliminating any #ERROR! from locale-mismatched formulas.
  */
-function repairColASequentialNumbers(sheet) {
+function repairColASequentialNumbers(sheet, optSchema) {
   try {
     if (!sheet) {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1136,7 +1154,7 @@ function repairColASequentialNumbers(sheet) {
     var lastRow = sheet.getLastRow();
     if (lastRow < STTP_START_ROW) return;
 
-    var schema = getSttpColumnSchema(sheet);
+    var schema = optSchema || getSttpColumnSchema(sheet);
     var numRows = lastRow - STTP_START_ROW + 1;
     var data = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
     var colAOut = new Array(numRows);
@@ -1172,7 +1190,7 @@ function repairColASequentialNumbers(sheet) {
  * Ensures Row 3 column index numbers stay sequentially numbered (1 to schema.TOTAL_COLS)
  * after columns are deleted or added.
  */
-function repairRow3ColumnNumbers(sheet) {
+function repairRow3ColumnNumbers(sheet, optSchema) {
   try {
     if (!sheet) {
       var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1181,7 +1199,7 @@ function repairRow3ColumnNumbers(sheet) {
     }
     if (!sheet) return;
 
-    var schema = getSttpColumnSchema(sheet);
+    var schema = optSchema || getSttpColumnSchema(sheet);
     var colNums = [];
     for (var c = 1; c <= schema.TOTAL_COLS; c++) colNums.push(c);
     sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
@@ -1232,7 +1250,7 @@ function onEdit(e) {
       var kode = schema.COL_KODE ? String(rowData[schema.COL_KODE - 1] || "").trim() : "";
       var desc = String(rowData[schema.COL_DESKRIPSI - 1] || "").trim();
       if (kode === "" && desc === "") {
-        clearSttpRowInMemory(rowData, effectiveStartRow + i);
+        clearSttpRowInMemory(rowData);
         hasModifications = true;
       }
     }
@@ -1263,7 +1281,7 @@ function onEdit(e) {
   // Instant row clear when primary fields are deleted
   if (cellStr === "") {
     if (col === schema.COL_ITEM || col === schema.COL_KODE || col === schema.COL_NO_TAHUN || (col === schema.COL_DESKRIPSI && currentKode === "")) {
-      clearSttpRowInMemory(rowData, row);
+      clearSttpRowInMemory(rowData);
       rowRange.setValues([rowData]);
       return;
     }
@@ -1433,20 +1451,27 @@ function onEdit(e) {
           modified = true;
 
           if (oldGroupNoTahun) {
-            syncDownstreamSttpGroupMetadata(sheet, row, schema.COL_BULAN, rowData[schema.COL_BULAN - 1], oldGroupNoTahun, schema);
-            syncDownstreamSttpGroupMetadata(sheet, row, schema.COL_TAHUN, rowData[schema.COL_TAHUN - 1], oldGroupNoTahun, schema);
-            syncDownstreamSttpGroupMetadata(sheet, row, schema.COL_NO_BULAN, rowData[schema.COL_NO_BULAN - 1], oldGroupNoTahun, schema);
+            var batchMap = {};
+            batchMap[schema.COL_BULAN] = rowData[schema.COL_BULAN - 1];
+            batchMap[schema.COL_TAHUN] = rowData[schema.COL_TAHUN - 1];
+            batchMap[schema.COL_NO_BULAN] = rowData[schema.COL_NO_BULAN - 1];
             if (oldGroupNoTahun !== newNoTahunFormatted) {
-              syncDownstreamSttpGroupMetadata(sheet, row, schema.COL_NO_TAHUN, newNoTahunFormatted, oldGroupNoTahun, schema);
-              oldGroupNoTahun = newNoTahunFormatted;
+              batchMap[schema.COL_NO_TAHUN] = newNoTahunFormatted;
             }
+            batchMap[col] = rowFormulas[col - 1] || rowData[col - 1];
+            syncDownstreamSttpColumns_(sheet, row, batchMap, oldGroupNoTahun, schema);
+            oldGroupNoTahun = ""; // Already synced in batchMap
           }
         }
       }
     }
 
-    var syncVal = rowFormulas[col - 1] || rowData[col - 1];
-    syncDownstreamSttpGroupMetadata(sheet, row, col, syncVal, oldGroupNoTahun || rowData[schema.COL_NO_TAHUN - 1], schema);
+    if (oldGroupNoTahun || rowData[schema.COL_NO_TAHUN - 1]) {
+      var syncVal = rowFormulas[col - 1] || rowData[col - 1];
+      if (oldGroupNoTahun) {
+        syncDownstreamSttpGroupMetadata(sheet, row, col, syncVal, oldGroupNoTahun, schema);
+      }
+    }
   }
 
   if (modified) {
@@ -1556,14 +1581,6 @@ function printSttpM() {
   openPrintView(payload.data);
 }
 
-// Backward-compatible aliases
-function printKpmM() {
-  printSttpM();
-}
-function PrintSTTPP_M() {
-  printSttpM();
-}
-
 /**
  * Collects all rows matching targetQuery (by No Urut Tahun like "598", "598.04", or full "598.04/REKA/STTP/PPO/XI/2026")
  * and constructs the PrintSTTPP template data payload.
@@ -1581,6 +1598,9 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
   var lastKnownDate = null;
   var activeGroupNoTahun = "";
   var activeGroupMeta = null;
+  var activeGroupSttppCandidate = "";
+  var activeGroupInt = NaN;
+  var isActiveGroupMatch = false;
 
   for (var i = 0; i < allRows.length; i++) {
     var row = allRows[i];
@@ -1604,30 +1624,26 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
         ket: schema.COL_KET ? row[schema.COL_KET - 1] : "STTP",
         pic: row[schema.COL_PIC - 1]
       };
+      activeGroupSttppCandidate = formatSttppNumber(activeGroupMeta).toLowerCase();
+      var rMatch = activeGroupNoTahun.match(/^0*(\d+)$/);
+      activeGroupInt = rMatch ? parseInt(rMatch[1], 10) : NaN;
+      isActiveGroupMatch = (activeGroupNoTahun.toLowerCase() === qClean) ||
+                           (!isNaN(targetInt) && !isNaN(activeGroupInt) && targetInt === activeGroupInt && qClean.indexOf("/") === -1) ||
+                           (activeGroupSttppCandidate === qClean) ||
+                           (qClean.length >= 4 && activeGroupSttppCandidate.indexOf(qClean) === 0);
     }
 
-    if (!activeGroupNoTahun) continue;
+    if (!activeGroupNoTahun || !isActiveGroupMatch) continue;
 
-    var fullSttppCandidate = formatSttppNumber(activeGroupMeta).toLowerCase();
-    var rMatch = activeGroupNoTahun.match(/^0*(\d+)$/);
-    var rInt = rMatch ? parseInt(rMatch[1], 10) : NaN;
-
-    var isMatch = (activeGroupNoTahun.toLowerCase() === qClean) ||
-                  (!isNaN(targetInt) && !isNaN(rInt) && targetInt === rInt && qClean.indexOf("/") === -1) ||
-                  (fullSttppCandidate === qClean) ||
-                  (qClean.length >= 4 && fullSttppCandidate.indexOf(qClean) === 0);
-
-    if (isMatch) {
-      if (!headerMeta) {
-        headerMeta = activeGroupMeta;
-      }
-      var rowItems = parseRowIntoMaterialItems(row, schema);
-      if (rowItems.length > 0) {
-        matchedSheetRows.push(STTP_START_ROW + i);
-        matchedRowsData.push(row);
-        for (var m = 0; m < rowItems.length; m++) {
-          materialList.push(rowItems[m]);
-        }
+    if (!headerMeta) {
+      headerMeta = activeGroupMeta;
+    }
+    var rowItems = parseRowIntoMaterialItems(row, schema);
+    if (rowItems.length > 0) {
+      matchedSheetRows.push(STTP_START_ROW + i);
+      matchedRowsData.push(row);
+      for (var m = 0; m < rowItems.length; m++) {
+        materialList.push(rowItems[m]);
       }
     }
   }
@@ -1779,10 +1795,6 @@ function printSttpBlank() {
   openPrintView(data);
 }
 
-function printKpmBlank() {
-  printSttpBlank();
-}
-
 // ============================================
 // SUBMIT STTPP FORM DIALOG -> APPEND TO SHEET & PRINT
 // ============================================
@@ -1833,21 +1845,8 @@ function submitSttpForm(formData) {
   }
 
   // Find the first empty data row at the bottom of the sheet
-  var lastRow = sheet.getLastRow();
-  var targetStartRow = STTP_START_ROW;
-  if (lastRow >= STTP_START_ROW) {
-    var numRows = lastRow - STTP_START_ROW + 1;
-    var checkRange = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
-    for (var i = checkRange.length - 1; i >= 0; i--) {
-      var rNoT = String(checkRange[i][schema.COL_NO_TAHUN - 1] || "").trim();
-      var rKode = schema.COL_KODE ? String(checkRange[i][schema.COL_KODE - 1] || "").trim() : "";
-      var rDesc = String(checkRange[i][schema.COL_DESKRIPSI - 1] || "").trim();
-      if (rNoT || rKode || rDesc) {
-        targetStartRow = STTP_START_ROW + i + 1;
-        break;
-      }
-    }
-  }
+  var lastPopulated = findLastPopulatedSttpRow_(sheet, schema);
+  var targetStartRow = lastPopulated > 0 ? (lastPopulated + 1) : STTP_START_ROW;
 
   var materialList = [];
   for (var idx = 0; idx < formData.items.length; idx++) {
@@ -1942,64 +1941,49 @@ function submitSttpForm(formData) {
 // QUICK NAVIGATION & CLEANUP HELPERS
 // ============================================
 
-function goToLatestRow() {
+/**
+ * Returns the 1-indexed sheet row of the last populated STTPP data row, or 0 if no data rows exist.
+ */
+function findLastPopulatedSttpRow_(sheet, schema) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < STTP_START_ROW) return 0;
+
+  var numRows = lastRow - STTP_START_ROW + 1;
+  var values = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
+  for (var i = values.length - 1; i >= 0; i--) {
+    var rNoT = String(values[i][schema.COL_NO_TAHUN - 1] || "").trim();
+    var rKode = schema.COL_KODE ? String(values[i][schema.COL_KODE - 1] || "").trim() : "";
+    var rDesc = String(values[i][schema.COL_DESKRIPSI - 1] || "").trim();
+    if (rNoT || rKode || rDesc) {
+      return STTP_START_ROW + i;
+    }
+  }
+  return 0;
+}
+
+function navigateToSttpBottomRow_(offsetAfterLast, toastMessage, toastTitle) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = getSttpSheet(ss) || ss.getActiveSheet();
   var schema = (typeof ensureFotoColumnExists_ === "function")
     ? ensureFotoColumnExists_(sheet)
     : getSttpColumnSchema(sheet);
-  repairColASequentialNumbers(sheet);
-  var lastRow = sheet.getLastRow();
-  var targetRow = STTP_START_ROW;
+  repairColASequentialNumbers(sheet, schema);
 
-  if (lastRow >= STTP_START_ROW) {
-    var numRows = lastRow - STTP_START_ROW + 1;
-    var values = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
-    for (var i = values.length - 1; i >= 0; i--) {
-      var rNoT = String(values[i][schema.COL_NO_TAHUN - 1] || "").trim();
-      var rKode = schema.COL_KODE ? String(values[i][schema.COL_KODE - 1] || "").trim() : "";
-      var rDesc = String(values[i][schema.COL_DESKRIPSI - 1] || "").trim();
-      if (rNoT || rKode || rDesc) {
-        targetRow = STTP_START_ROW + i;
-        break;
-      }
-    }
-  }
+  var lastPopulated = findLastPopulatedSttpRow_(sheet, schema);
+  var targetRow = lastPopulated > 0 ? (lastPopulated + offsetAfterLast) : STTP_START_ROW;
 
   var focusCol = schema.COL_ITEM || schema.COL_DESKRIPSI;
   var targetCell = sheet.getRange(targetRow, focusCol);
   sheet.setActiveRange(targetCell);
-  ss.toast("Berada di baris data terakhir: Baris " + targetRow, "Navigasi Cepat", 3);
+  ss.toast(toastMessage + targetRow, toastTitle, 3);
+}
+
+function goToLatestRow() {
+  navigateToSttpBottomRow_(0, "Berada di baris data terakhir: Baris ", "Navigasi Cepat");
 }
 
 function goToNextEmptyRow() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = getSttpSheet(ss) || ss.getActiveSheet();
-  var schema = (typeof ensureFotoColumnExists_ === "function")
-    ? ensureFotoColumnExists_(sheet)
-    : getSttpColumnSchema(sheet);
-  repairColASequentialNumbers(sheet);
-  var lastRow = sheet.getLastRow();
-  var targetRow = STTP_START_ROW;
-
-  if (lastRow >= STTP_START_ROW) {
-    var numRows = lastRow - STTP_START_ROW + 1;
-    var values = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
-    for (var i = values.length - 1; i >= 0; i--) {
-      var rNoT = String(values[i][schema.COL_NO_TAHUN - 1] || "").trim();
-      var rKode = schema.COL_KODE ? String(values[i][schema.COL_KODE - 1] || "").trim() : "";
-      var rDesc = String(values[i][schema.COL_DESKRIPSI - 1] || "").trim();
-      if (rNoT || rKode || rDesc) {
-        targetRow = STTP_START_ROW + i + 1;
-        break;
-      }
-    }
-  }
-
-  var focusCol = schema.COL_ITEM || schema.COL_DESKRIPSI;
-  var targetCell = sheet.getRange(targetRow, focusCol);
-  sheet.setActiveRange(targetCell);
-  ss.toast("Siap input data baru di Baris " + targetRow, "Input Baru", 3);
+  navigateToSttpBottomRow_(1, "Siap input data baru di Baris ", "Input Baru");
 }
 
 function cleanOrphanedRows() {

@@ -6,34 +6,13 @@ var PRINT = {
 };
 
 var MATERIALDB_SHEET_NAME = "DataBase";
-var MATERIALDB_HEADER_ROW = 4; // header labels on row 4
 var MATERIALDB_START_ROW = 5;  // data starts at row 5
 
 var LOG_KEDATANGAN_SHEET_NAME = "Log Kedatangan";
 var LOG_KEDATANGAN_SOURCE_SHEET_NAME = "Kedatangan Log 2026";
-var LOG_KEDATANGAN_HEADER_ROW = 1; // row 1 = column headers, row 2 = aliases/codes
 var LOG_KEDATANGAN_START_ROW = 3;  // data starts at row 3
 
-// DataBase columns (1-indexed, A to L):
-// A=No., B=Kode Material, C=Deskripsi Material, D=Material Group,
-// E=BUn, F=Plant, G=Update Data, H=Kategori, I=Lead Time (hari),
-// J=Harga Satuan, K=2024, L=2025
-var COL_KODE = 2;   // Col B: Kode Material
-var COL_NAMA = 3;   // Col C: Deskripsi Material
-var COL_SATUAN = 5; // Col E: BUn (Base Unit)
-
 var PAGE_SIZE = 15; // 15 items per page capacity matching STTPP standard print form
-
-// ============================================
-// DEBUG
-// ============================================
-function debugListSheetNames() {
-  var sheets = SpreadsheetApp.getActiveSpreadsheet().getSheets();
-  Logger.log('--- Nama sheet yang terdeteksi ---');
-  for (var i = 0; i < sheets.length; i++) {
-    Logger.log('[' + i + '] "' + sheets[i].getName() + '"');
-  }
-}
 
 // ============================================
 // MENU
@@ -85,22 +64,20 @@ function onOpen() {
     .addItem('➕ Loncat ke Baris Baru Kosong (Siap Ketik)', 'goToNextEmptyRow')
     .addToUi();
 
-  if (typeof cleanupDuplicateColumns === 'function') {
-    try {
-      cleanupDuplicateColumns();
-    } catch (e) { }
-  }
-  if (typeof ensureFotoColumnExists_ === 'function') {
-    try {
-      ensureFotoColumnExists_();
-    } catch (e) { }
-  }
-  if (typeof repairColASequentialNumbers === 'function') {
-    repairColASequentialNumbers();
-  }
-  if (typeof repairRow3ColumnNumbers === 'function') {
-    repairRow3ColumnNumbers();
-  }
+  try {
+    var sheet = (typeof getSttpSheet === 'function') ? getSttpSheet() : null;
+    if (sheet) {
+      var schema = (typeof ensureFotoColumnExists_ === 'function')
+        ? ensureFotoColumnExists_(sheet)
+        : ((typeof getSttpColumnSchema === 'function') ? getSttpColumnSchema(sheet) : null);
+      if (typeof repairColASequentialNumbers === 'function') {
+        repairColASequentialNumbers(sheet, schema);
+      }
+      if (typeof repairRow3ColumnNumbers === 'function') {
+        repairRow3ColumnNumbers(sheet, schema);
+      }
+    }
+  } catch (e) { }
 }
 
 // ============================================
@@ -146,11 +123,6 @@ function openMasterSttp() {
     .setWidth(580)
     .setHeight(560);
   SpreadsheetApp.getUi().showModalDialog(html, '⚙️ Pengaturan Master Nomor STTPP');
-}
-
-// Backward-compatible alias
-function openMasterKpm() {
-  openMasterSttp();
 }
 
 var _masterSettingsCache = null;
@@ -513,48 +485,6 @@ function getMaterialByKode(kode) {
 
   var map = getMaterialDatabaseMap();
   return map[kodeTrimmed] || null;
-}
-
-/**
- * Searches the dynamic material database for matching materials by code or description.
- */
-function searchMaterialDatabase(query, limit) {
-  var q = String(query || "").trim().toUpperCase();
-  if (!q) return [];
-  var maxResults = Math.min(Math.max(parseInt(limit || "30", 10), 1), 100);
-
-  var map = getMaterialDatabaseMap();
-  var results = [];
-  var keys = Object.keys(map);
-
-  // Exact prefix match on kode first
-  for (var i = 0; i < keys.length; i++) {
-    var k = keys[i];
-    var mat = map[k];
-    if (!mat) continue;
-    if (k.indexOf(q) === 0) {
-      results.push(mat);
-      if (results.length >= maxResults) return results;
-    }
-  }
-
-  // Substring match on kode or description
-  for (var j = 0; j < keys.length; j++) {
-    var kSub = keys[j];
-    var matSub = map[kSub];
-    if (!matSub) continue;
-    if (kSub.indexOf(q) === 0) continue;
-
-    var kodeMatch = kSub.indexOf(q) !== -1;
-    var namaMatch = matSub.nama && matSub.nama.toUpperCase().indexOf(q) !== -1;
-
-    if (kodeMatch || namaMatch) {
-      results.push(matSub);
-      if (results.length >= maxResults) break;
-    }
-  }
-
-  return results;
 }
 
 // ============================================

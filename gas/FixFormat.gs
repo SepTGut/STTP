@@ -594,47 +594,10 @@ function applySttpVisualFormatting_(sheet, numRows, schema) {
   var fullRange = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS);
 
   fullRange.setVerticalAlignment("middle");
+  fullRange.setHorizontalAlignment("center");
+  fullRange.setWrap(true);
   fullRange.setFontFamily("Roboto");
   fullRange.setFontSize(10);
-
-  var centerCols = [
-    schema.COL_NO,
-    schema.COL_TANGGAL,
-    schema.COL_NO_TAHUN,
-    schema.COL_NO_BULAN,
-    schema.COL_PEJABAT,
-    schema.COL_TYPE,
-    schema.COL_UNIT,
-    schema.COL_BULAN,
-    schema.COL_TAHUN,
-    schema.COL_PROYEK,
-    schema.COL_PIC,
-    schema.COL_KERETA,
-    schema.COL_QTY,
-    schema.COL_TOTAL,
-    schema.COL_SATUAN
-  ];
-  if (schema.COL_KET) centerCols.push(schema.COL_KET);
-  if (schema.COL_ITEM) centerCols.push(schema.COL_ITEM);
-  if (schema.COL_KODE) centerCols.push(schema.COL_KODE);
-
-  for (var i = 0; i < centerCols.length; i++) {
-    sheet.getRange(STTP_START_ROW, centerCols[i], numRows, 1).setHorizontalAlignment("center");
-  }
-
-  var wrapCols = [
-    schema.COL_DESKRIPSI,
-    schema.COL_QTY,
-    schema.COL_SATUAN,
-    schema.COL_KETERANGAN
-  ];
-  if (schema.COL_ITEM) wrapCols.push(schema.COL_ITEM);
-  if (schema.COL_KODE) wrapCols.push(schema.COL_KODE);
-  if (schema.COL_FOTO) wrapCols.push(schema.COL_FOTO);
-
-  for (var w = 0; w < wrapCols.length; w++) {
-    sheet.getRange(STTP_START_ROW, wrapCols[w], numRows, 1).setWrap(true);
-  }
 
   sheet.getRange(STTP_START_ROW, schema.COL_DESKRIPSI, numRows, 1).setHorizontalAlignment("left");
   sheet.getRange(STTP_START_ROW, schema.COL_KETERANGAN, numRows, 1).setHorizontalAlignment("left");
@@ -651,11 +614,9 @@ function applySttpVisualFormatting_(sheet, numRows, schema) {
   fullRange.setBorder(true, true, true, true, true, true, "#D1D5DB", SpreadsheetApp.BorderStyle.SOLID);
 
   // Keep Row 3 column index numbers sequential (1 to schema.TOTAL_COLS)
-  try {
-    var colNums = [];
-    for (var cn = 1; cn <= schema.TOTAL_COLS; cn++) colNums.push(cn);
-    sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
-  } catch (cnErr) { }
+  if (typeof repairRow3ColumnNumbers === "function") {
+    repairRow3ColumnNumbers(sheet, schema);
+  }
 }
 
 /**
