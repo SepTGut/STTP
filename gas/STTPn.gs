@@ -1484,7 +1484,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
     ? mergePhotoRefsFromRows_(matchedRowsData, schema)
     : [];
   var resolvedPhotos = (typeof resolvePhotosForPrint_ === 'function')
-    ? resolvePhotosForPrint_(allPhotoRefs, 4)
+    ? resolvePhotosForPrint_(allPhotoRefs, 10)
     : [];
   var uploadToken = (typeof getOrCreatePhotoToken_ === 'function')
     ? getOrCreatePhotoToken_()

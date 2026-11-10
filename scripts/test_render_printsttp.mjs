@@ -16,7 +16,7 @@ const codeGs = fs.readFileSync(codeGsPath, 'utf8');
 const logoMatch = codeGs.match(/var DEFAULT_REKA_LOGO_DATA_URL = "([^"]+)";/);
 const rekaLogo = logoMatch ? logoMatch[1] : '';
 
-// Sample SVG data URLs simulating 2 warehouse item photos in the KETERANGAN column
+// Sample SVG data URLs simulating warehouse item photos in the KETERANGAN column
 const samplePhoto1 = "data:image/svg+xml;utf8," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400">
     <rect width="320" height="400" fill="#cbd5e1"/>
@@ -25,8 +25,8 @@ const samplePhoto1 = "data:image/svg+xml;utf8," + encodeURIComponent(
     <circle cx="110" cy="130" r="28" fill="#1e293b"/>
     <circle cx="210" cy="130" r="28" fill="#1e293b"/>
     <rect x="64" y="230" width="192" height="90" rx="6" fill="#fef08a" stroke="#ca8a04" stroke-width="2"/>
-    <text x="160" y="270" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#1e293b">FOTO DOKUMENTASI 1</text>
-    <text x="160" y="295" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#334155">Kipas Fan 5x5cm 24V &amp; LED</text>
+    <text x="160" y="270" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#1e293b">FOTO DOKUMENTASI</text>
+    <text x="160" y="295" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#334155">Kipas Fan 5x5cm 24V</text>
   </svg>`
 );
 
@@ -35,25 +35,27 @@ const samplePhoto2 = "data:image/svg+xml;utf8," + encodeURIComponent(
     <rect width="320" height="400" fill="#dbeafe"/>
     <rect x="28" y="28" width="264" height="344" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
     <rect x="48" y="54" width="224" height="40" rx="4" fill="#ef4444"/>
-    <text x="160" y="80" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" font-weight="bold" fill="#ffffff">OPERATION LAMP STICKER</text>
+    <text x="160" y="80" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" font-weight="bold" fill="#ffffff">OPERATION LAMP</text>
     <rect x="48" y="114" width="224" height="170" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
-    <text x="160" y="190" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#0f172a">FOTO DOKUMENTASI 2</text>
-    <text x="160" y="218" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#475569">Sticker A3 Glossy &amp; Komponen</text>
+    <text x="160" y="190" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#0f172a">FOTO DOKUMENTASI</text>
+    <text x="160" y="218" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="#475569">Sticker A3 Glossy</text>
   </svg>`
 );
 
-// Exact data from Row 604 of STTP 2026 matching user's reference screenshot + 2 photos
+// Exact data from Row 604 of STTP 2026 matching user's reference screenshot + 10 photos
+const testPhotos = Array.from({ length: 10 }, (_, i) => ({
+  src: (i % 2 === 0) ? samplePhoto1 : samplePhoto2,
+  name: `STTPP_598_${i + 1}.jpg`
+}));
+
 const testData = {
   isBlank: false,
   logo: rekaLogo,
   tanggalCetak: "05/11/2026",
   totalPage: 1,
   pageSize: 15,
-  photos: [
-    { src: samplePhoto1, name: "STTPP_598_1.jpg" },
-    { src: samplePhoto2, name: "STTPP_598_2.jpg" }
-  ],
-  photoTotal: 2,
+  photos: testPhotos,
+  photoTotal: testPhotos.length,
   photoTarget: {
     noUrutTahun: "598",
     tahun: 2026,
@@ -147,15 +149,15 @@ function evaluateGasHtmlTemplate(tplSource, contextData) {
 }
 
 let evaluated = evaluateGasHtmlTemplate(template, { data: testData });
-// Prevent window.print() dialog from blocking headless screenshot preview while still running initPhotos()
-evaluated = evaluated.replace('function waitForAllImagesThenPrint() {', 'function waitForAllImagesThenPrint() { return;');
 
 assert.ok(evaluated.includes('rowspan="15"'), 'Rendered HTML should contain merged KETERANGAN cell with rowspan="15"');
 assert.ok(evaluated.includes('id="printPhotoGrid"'), 'Rendered HTML should contain printPhotoGrid container');
 assert.ok(evaluated.includes('598.04/REKA/STTP/PPO/XI/2026'), 'Rendered HTML should include formatted STTPP number');
+assert.ok(evaluated.includes('initPreviewPage()'), 'Rendered HTML should call initPreviewPage without auto-print');
+assert.ok(evaluated.includes('.photo-grid.count-10'), 'Rendered HTML should include responsive style for up to 10 photos');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });
 const outPath = path.join(scratchDir, 'rendered_sttpp.html');
 fs.writeFileSync(outPath, evaluated, 'utf8');
-console.log('✓ Rendered STTPP preview (with merged KETERANGAN & 2 photos) to:', outPath);
+console.log('✓ Rendered STTPP preview (with merged KETERANGAN & 10 photos) to:', outPath);

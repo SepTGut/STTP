@@ -366,18 +366,13 @@
 
     .photo-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 4px;
+      gap: 3px;
       margin-bottom: 4px;
     }
 
     .photo-grid.count-0 {
       display: none;
       margin-bottom: 0;
-    }
-
-    .photo-grid.count-1 {
-      grid-template-columns: 1fr;
     }
 
     .photo-card {
@@ -390,14 +385,54 @@
 
     .photo-card img {
       width: 100%;
-      height: 38mm;
       object-fit: cover;
       display: block;
     }
 
+    /* Auto-adjust layout & image heights for up to 10 photos */
+    .photo-grid.count-1 {
+      grid-template-columns: 1fr;
+    }
+    .photo-grid.count-1 .photo-card img {
+      height: 38mm;
+    }
+
+    .photo-grid.count-2 {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .photo-grid.count-2 .photo-card img {
+      height: 32mm;
+    }
+
+    .photo-grid.count-3,
+    .photo-grid.count-4 {
+      grid-template-columns: repeat(2, 1fr);
+    }
     .photo-grid.count-3 .photo-card img,
     .photo-grid.count-4 .photo-card img {
-      height: 29mm;
+      height: 24mm;
+    }
+
+    .photo-grid.count-5,
+    .photo-grid.count-6 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .photo-grid.count-5 .photo-card img,
+    .photo-grid.count-6 .photo-card img {
+      height: 18mm;
+    }
+
+    .photo-grid.count-7,
+    .photo-grid.count-8,
+    .photo-grid.count-9,
+    .photo-grid.count-10 {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .photo-grid.count-7 .photo-card img,
+    .photo-grid.count-8 .photo-card img,
+    .photo-grid.count-9 .photo-card img,
+    .photo-grid.count-10 .photo-card img {
+      height: 14mm;
     }
 
     .photo-remove-btn {
@@ -531,11 +566,12 @@
       <button type="button" class="btnAddPhoto" onclick="document.getElementById('pcPhotoInput').click()" title="Anda juga bisa langsung tekan Ctrl+V untuk menempel gambar">
         <span>📷 Tambah Foto</span>
       </button>
+      <span id="photoAutoSaveStatus" class="photo-save-status no-print" style="font-size:11.5px;font-weight:700;color:#16a34a;display:none;margin-right:4px;"></span>
       <button type="button" id="btnSaveDrive" class="btnSaveDrive" onclick="saveNewPhotosToDrive()">
         <span id="btnSaveDriveLabel">💾 Simpan Foto ke Drive</span>
       </button>
       <? } ?>
-      <button type="button" class="btnPrint" onclick="window.print()">
+      <button type="button" class="btnPrint" onclick="printDocument()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
         <span>PRINT DOKUMEN</span>
       </button>
@@ -655,7 +691,7 @@
               <div id="printPhotoGrid" class="photo-grid count-0"></div>
               <div id="photoOverflowBadge" class="photo-overflow-badge no-print" style="display:none;"></div>
               <div id="photoDropzone" class="photo-dropzone no-print" onclick="document.getElementById('pcPhotoInput').click()">
-                📋 Ctrl+V / tarik foto ke sini / klik pilih (maks 4 cetak)
+                📋 Ctrl+V / tarik foto ke sini / klik pilih (maks 10 cetak)
               </div>
               <? } ?>
               <div class="ket-notes-list">
@@ -727,7 +763,7 @@
       var grid = document.getElementById('printPhotoGrid');
       if (!grid) return;
 
-      var visible = activePhotos.slice(0, 4);
+      var visible = activePhotos.slice(0, 10);
       grid.className = 'photo-grid count-' + visible.length;
 
       var html = '';
@@ -763,6 +799,21 @@
       return activePhotos.filter(function (p) { return p.isLocalUnsaved; });
     }
 
+    function showPhotoSaveStatus(msg, color) {
+      var el = document.getElementById('photoAutoSaveStatus');
+      if (!el) return;
+      el.style.display = 'inline-block';
+      el.style.color = color || '#16a34a';
+      el.textContent = msg;
+      if (color === '#16a34a') {
+        setTimeout(function () {
+          if (el.textContent === msg) {
+            el.style.display = 'none';
+          }
+        }, 4000);
+      }
+    }
+
     function updateSaveToDriveButton() {
       var btn = document.getElementById('btnSaveDrive');
       var lbl = document.getElementById('btnSaveDriveLabel');
@@ -790,12 +841,32 @@
       var input = document.getElementById('pcPhotoInput');
       if (input) input.value = '';
 
-      files.forEach(function (file) {
-        if (!file.type || file.type.indexOf('image/') !== 0) return;
-        compressPcImage(file, 1600, 0.80, function (dataUrl) {
-          if (!dataUrl) return;
-          activePhotos.push({ src: dataUrl, isLocalUnsaved: true });
-          renderPhotoGrid();
+      var imageFiles = files.filter(function (file) {
+        return file.type && file.type.indexOf('image/') === 0;
+      });
+      if (!imageFiles.length) return;
+
+      var remainingSlots = 10 - activePhotos.length;
+      if (remainingSlots <= 0) {
+        showPhotoSaveStatus('⚠️ Maksimal 10 foto pada dokumen STTPP ini.', '#dc2626');
+        return;
+      }
+
+      var toProcess = imageFiles.slice(0, remainingSlots);
+      var pending = toProcess.length;
+      showPhotoSaveStatus('⏳ Memproses ' + pending + ' foto...', '#2563eb');
+
+      toProcess.forEach(function (file) {
+        compressPcImage(file, 1200, 0.75, function (dataUrl) {
+          if (dataUrl) {
+            activePhotos.push({ src: dataUrl, isLocalUnsaved: true });
+          }
+          pending--;
+          if (pending === 0) {
+            renderPhotoGrid();
+            // Automatically upload newly added photos directly to Google Drive
+            saveNewPhotosToDrive();
+          }
         });
       });
     }
@@ -874,12 +945,13 @@
 
       isSavingDrive = true;
       updateSaveToDriveButton();
+      showPhotoSaveStatus('⏳ Menyimpan ' + unsaved.length + ' foto ke Google Drive...', '#2563eb');
 
       var payload = {
         noUrutTahun: PHOTO_TARGET.noUrutTahun,
         tahun: PHOTO_TARGET.tahun,
         uploader: 'PC Print Preview',
-        photos: unsaved.slice(0, 6).map(function (p) { return { dataUrl: p.src }; })
+        photos: unsaved.slice(0, 10).map(function (p) { return { dataUrl: p.src }; })
       };
 
       google.script.run
@@ -892,12 +964,12 @@
             INITIAL_PHOTO_TOTAL = res.totalPhotos;
           }
           renderPhotoGrid();
-          alert('✅ ' + (res ? res.saved : unsaved.length) + ' foto berhasil disimpan ke Google Drive & Kolom U (FOTO DOKUMENTASI)!');
+          showPhotoSaveStatus('✅ ' + (res ? res.saved : unsaved.length) + ' foto otomatis tersimpan ke Google Drive & Kolom U!', '#16a34a');
         })
         .withFailureHandler(function (err) {
           isSavingDrive = false;
           updateSaveToDriveButton();
-          alert('❌ Gagal menyimpan foto ke Drive: ' + (err && err.message ? err.message : String(err)));
+          showPhotoSaveStatus('❌ Gagal upload: ' + (err && err.message ? err.message : String(err)), '#dc2626');
         })
         .uploadSttpPhotos(UPLOAD_TOKEN, payload);
     }
@@ -920,14 +992,12 @@
       } catch (e) { }
     }
 
-    function waitForAllImagesThenPrint() {
+    function printDocument() {
       var imgs = Array.prototype.slice.call(document.querySelectorAll('img'));
       var pending = imgs.filter(function (img) { return !img.complete; });
 
       if (pending.length === 0) {
-        setTimeout(function () {
-          try { window.print(); } catch (e) { }
-        }, 350);
+        try { window.print(); } catch (e) { }
         return;
       }
 
@@ -938,9 +1008,7 @@
         doneCount++;
         if (doneCount >= pending.length) {
           printed = true;
-          setTimeout(function () {
-            try { window.print(); } catch (e) { }
-          }, 250);
+          try { window.print(); } catch (e) { }
         }
       }
 
@@ -949,24 +1017,24 @@
         img.addEventListener('error', checkDone, { once: true });
       });
 
-      // Safety fallback timeout so slow images never block printing indefinitely
       setTimeout(function () {
         if (!printed) {
           printed = true;
           try { window.print(); } catch (e) { }
         }
-      }, 2500);
+      }, 2000);
     }
 
-    function triggerAutoPrint() {
+    function initPreviewPage() {
       initPhotos();
-      waitForAllImagesThenPrint();
+      // Auto-print is disabled per user request.
+      // Printing is now only triggered when user clicks the "PRINT DOKUMEN" button.
     }
 
     if (document.readyState === 'complete' || document.readyState === 'interactive') {
-      triggerAutoPrint();
+      initPreviewPage();
     } else {
-      window.addEventListener('DOMContentLoaded', triggerAutoPrint);
+      window.addEventListener('DOMContentLoaded', initPreviewPage);
     }
   </script>
 </body>
