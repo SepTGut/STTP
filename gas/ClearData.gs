@@ -19,12 +19,12 @@ function clearAllSttpData() {
     throw new Error('Sheet "STTP 2026" tidak ditemukan.');
   }
 
-  var startRow = 4;
+  var startRow = (typeof STTP_START_ROW !== "undefined") ? STTP_START_ROW : 10;
   var lastRow = sheet.getLastRow();
   var lastCol = sheet.getMaxColumns();
 
   if (lastRow < startRow) {
-    Logger.log("Sheet STTP 2026 sudah kosong (tidak ada data di bawah Baris 3).");
+    Logger.log("Sheet STTP 2026 sudah kosong (tidak ada data di bawah Baris " + (startRow - 1) + ").");
     return { clearedRows: 0 };
   }
 
@@ -34,7 +34,7 @@ function clearAllSttpData() {
   dataRange.clearNote();
 
   SpreadsheetApp.flush();
-  Logger.log("✓ Berhasil menghapus " + numRows + " baris data pada sheet '" + sheet.getName() + "' (Baris 4 s/d " + lastRow + ").");
+  Logger.log("✓ Berhasil menghapus " + numRows + " baris data pada sheet '" + sheet.getName() + "' (Baris " + startRow + " s/d " + lastRow + ").");
   return { clearedRows: numRows };
 }
 
@@ -50,7 +50,7 @@ function clearAllSttpPhotosOnly() {
     throw new Error('Sheet "STTP 2026" tidak ditemukan.');
   }
 
-  var startRow = 4;
+  var startRow = (typeof STTP_START_ROW !== "undefined") ? STTP_START_ROW : 10;
   var lastRow = sheet.getLastRow();
   var schema = (typeof getSttpColumnSchema === 'function') ? getSttpColumnSchema(sheet) : null;
   var fotoCol = (schema && schema.COL_FOTO) ? schema.COL_FOTO : (sheet.getMaxColumns() >= 21 ? 21 : 20);

@@ -8,8 +8,8 @@ var STTP_SHEET_ALIASES = ["sttp 2026", "sttp", "sttpp 2026", "sttpp"];
 
 var STTP_HEADER_ROW_1 = 1;
 var STTP_HEADER_ROW_2 = 2;
-var STTP_COLNUM_ROW = 3;
-var STTP_START_ROW = 4; // Data starts at Row 4 in STTP 2026
+var STTP_COLNUM_ROW = 0; // 0 = disabled / not forced, rows 1-9 are freely customizable
+var STTP_START_ROW = 10; // Data starts at Row 10 in STTP 2026 (Rows 1-9 for custom headers, logo, titles)
 
 var ROMAN_MONTHS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 var INDO_MONTH_NAMES = [
@@ -81,20 +81,29 @@ function getSttpColumnSchema(sheet) {
   try {
     var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
     var checkCols = Math.min(maxC, 30);
-    var range = sheet.getRange(1, 1, 2, checkCols);
+    var headerScanRows = Math.max((typeof STTP_START_ROW !== "undefined" ? STTP_START_ROW - 1 : 9), 2);
+    var range = sheet.getRange(1, 1, headerScanRows, checkCols);
     var headerRows = range ? range.getValues() : [];
-    var r1 = (headerRows && headerRows[0]) ? headerRows[0] : [];
-    var r2 = (headerRows && headerRows[1]) ? headerRows[1] : [];
 
     var d = {};
-    for (var c = 0; c < r1.length; c++) {
+    for (var c = 0; c < checkCols; c++) {
       var colIdx = c + 1;
-      var h1 = String(r1[c] || "").trim().toUpperCase();
-      var h2 = String(r2[c] || "").trim().toUpperCase();
-      var text = (h1 + " " + h2).trim();
+      var colTexts = [];
+      for (var hr = 0; hr < headerRows.length; hr++) {
+        var str = String((headerRows[hr] && headerRows[hr][c] !== undefined) ? headerRows[hr][c] : "").trim();
+        if (str) colTexts.push(str);
+      }
+      var text = colTexts.join(" ").toUpperCase();
+      var hasExactNo = false;
+      for (var tn = 0; tn < colTexts.length; tn++) {
+        if (/^NO\.?$/i.test(colTexts[tn])) {
+          hasExactNo = true;
+          break;
+        }
+      }
 
-      if (/^NO\.?$|^NO$/.test(h1) || /^NO\.?$/.test(text)) {
-        if (!d.COL_NO) d.COL_NO = colIdx;
+      if (hasExactNo && !d.COL_NO) {
+        d.COL_NO = colIdx;
       } else if (text.indexOf("TANGGAL") !== -1 || text.indexOf("DATE") !== -1) {
         if (!d.COL_TANGGAL) d.COL_TANGGAL = colIdx;
       } else if (text.indexOf("URUT TAHUN") !== -1 || (text.indexOf("URUT") !== -1 && text.indexOf("TAHUN") !== -1)) {
@@ -105,7 +114,7 @@ function getSttpColumnSchema(sheet) {
         d.COL_PEJABAT = colIdx;
       } else if (text.indexOf("TYPE") !== -1 || text.indexOf("TIPE") !== -1) {
         d.COL_TYPE = colIdx;
-      } else if (text === "UNIT" || h1 === "UNIT") {
+      } else if (text.indexOf("UNIT") !== -1 && text.indexOf("COMMUNITY") === -1) {
         d.COL_UNIT = colIdx;
       } else if (text.indexOf("BULAN") !== -1 && text.indexOf("URUT") === -1) {
         d.COL_BULAN = colIdx;
@@ -113,7 +122,7 @@ function getSttpColumnSchema(sheet) {
         d.COL_TAHUN = colIdx;
       } else if (text.indexOf("PROYEK") !== -1 || text.indexOf("PROJECT") !== -1) {
         d.COL_PROYEK = colIdx;
-      } else if (h1 === "KET" || h1 === "KET." || text === "KET" || text === "KET.") {
+      } else if ((text.indexOf("KET") !== -1 || text.indexOf("KET.") !== -1) && text.indexOf("KETERANGAN") === -1 && text.indexOf("PAKET") === -1) {
         d.COL_KET = colIdx;
       } else if (text.indexOf("PIC") !== -1) {
         d.COL_PIC = colIdx;
@@ -123,17 +132,17 @@ function getSttpColumnSchema(sheet) {
         if (!d.COL_KODE) d.COL_KODE = colIdx;
       } else if (text.indexOf("DESKRIPSI") !== -1 || text.indexOf("NAMA BARANG") !== -1) {
         d.COL_DESKRIPSI = colIdx;
-      } else if (text.indexOf("KERETA") !== -1) {
+      } else if (text.indexOf("KERETA") !== -1 || text.indexOf("TRAINSET") !== -1) {
         d.COL_KERETA = colIdx;
       } else if (text.indexOf("QTY") !== -1 || text.indexOf("JUMLAH") !== -1) {
         d.COL_QTY = colIdx;
       } else if (text.indexOf("TOTAL") !== -1) {
         d.COL_TOTAL = colIdx;
-      } else if (text.indexOf("SATUAN") !== -1) {
+      } else if (text.indexOf("SATUAN") !== -1 || text.indexOf("UOM") !== -1) {
         d.COL_SATUAN = colIdx;
-      } else if (text.indexOf("KETERANGAN") !== -1) {
+      } else if (text.indexOf("KETERANGAN") !== -1 || text.indexOf("REMARK") !== -1 || text.indexOf("NOTE") !== -1) {
         d.COL_KETERANGAN = colIdx;
-      } else if (text.indexOf("FOTO") !== -1 || text.indexOf("DOKUMENTASI") !== -1) {
+      } else if (text.indexOf("FOTO") !== -1 || text.indexOf("DOKUMENTASI") !== -1 || text.indexOf("PHOTO") !== -1) {
         d.COL_FOTO = colIdx;
       }
     }
@@ -196,16 +205,20 @@ function cleanupDuplicateColumns(sheet) {
 
     var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
     var checkCols = Math.min(maxC, 30);
-    var headers = sheet.getRange(1, 1, 2, checkCols).getValues();
+    var headerScanRows = Math.max((typeof STTP_START_ROW !== "undefined" ? STTP_START_ROW - 1 : 9), 2);
+    var headers = sheet.getRange(1, 1, headerScanRows, checkCols).getValues();
 
     var itemCols = [];
     var kodeCols = [];
 
     for (var c = 0; c < checkCols; c++) {
       var colIdx = c + 1;
-      var h1 = String(headers[0][c] || "").trim().toUpperCase();
-      var h2 = String(headers[1][c] || "").trim().toUpperCase();
-      var text = (h1 + " " + h2).trim();
+      var colTexts = [];
+      for (var hr = 0; hr < headers.length; hr++) {
+        var str = String((headers[hr] && headers[hr][c] !== undefined) ? headers[hr][c] : "").trim();
+        if (str) colTexts.push(str);
+      }
+      var text = colTexts.join(" ").toUpperCase();
 
       if (text.indexOf("ITEM") !== -1) {
         itemCols.push(colIdx);
@@ -278,11 +291,17 @@ function ensureHybridColumnsExist(sheet) {
   // Scan headers to ensure no ITEM or KODE column already exists anywhere
   var maxC = Math.max(sheet.getLastColumn ? sheet.getLastColumn() : 18, 18);
   var checkCols = Math.min(maxC, 30);
-  var headers = sheet.getRange(1, 1, 2, checkCols).getValues();
+  var headerScanRows = Math.max((typeof STTP_START_ROW !== "undefined" ? STTP_START_ROW - 1 : 9), 2);
+  var headers = sheet.getRange(1, 1, headerScanRows, checkCols).getValues();
   var foundItem = false;
   var foundKode = false;
   for (var c = 0; c < checkCols; c++) {
-    var h = (String(headers[0][c] || "") + " " + String(headers[1][c] || "")).toUpperCase();
+    var colTexts = [];
+    for (var hr = 0; hr < headers.length; hr++) {
+      var str = String((headers[hr] && headers[hr][c] !== undefined) ? headers[hr][c] : "").trim();
+      if (str) colTexts.push(str);
+    }
+    var h = colTexts.join(" ").toUpperCase();
     if (h.indexOf("ITEM") !== -1) foundItem = true;
     if (h.indexOf("KODE") !== -1 && h.indexOf("PEJABAT") === -1 && h.indexOf("TYPE") === -1 && h.indexOf("TIPE") === -1) {
       foundKode = true;
@@ -1283,8 +1302,8 @@ function repairColASequentialNumbers(sheet, optSchema) {
 }
 
 /**
- * Ensures Row 3 column index numbers stay sequentially numbered (1 to schema.TOTAL_COLS)
- * after columns are deleted or added.
+ * Ensures column index numbers stay sequentially numbered (1 to schema.TOTAL_COLS)
+ * if STTP_COLNUM_ROW is configured. Leaves rows 1-9 completely untouched if STTP_COLNUM_ROW <= 0.
  */
 function repairRow3ColumnNumbers(sheet, optSchema) {
   try {
@@ -1295,28 +1314,41 @@ function repairRow3ColumnNumbers(sheet, optSchema) {
     }
     if (!sheet) return;
 
+    var colnumRow = (typeof STTP_COLNUM_ROW !== "undefined") ? STTP_COLNUM_ROW : 0;
+    if (colnumRow <= 0) {
+      // Column number index row is disabled; rows 1-9 are freely customizable by user
+      return;
+    }
+
     var schema = optSchema || getSttpColumnSchema(sheet);
     var maxCols = sheet.getMaxColumns ? Math.max(sheet.getMaxColumns(), schema.TOTAL_COLS) : schema.TOTAL_COLS;
     var colNums = [];
     for (var c = 1; c <= schema.TOTAL_COLS; c++) colNums.push(c);
 
-    var needsRow3Write = true;
+    var needsRowWrite = true;
     var needsTrailingClear = maxCols > schema.TOTAL_COLS;
     try {
-      var existingRow3 = sheet.getRange(3, 1, 1, maxCols).getValues();
-      if (existingRow3 && existingRow3[0] && existingRow3[0].length >= schema.TOTAL_COLS) {
-        var r3 = existingRow3[0];
-        needsRow3Write = false;
+      var existingRow = sheet.getRange(colnumRow, 1, 1, maxCols).getValues();
+      if (existingRow && existingRow[0] && existingRow[0].length >= schema.TOTAL_COLS) {
+        var rVals = existingRow[0];
+        // If row contains non-numeric strings (like "NO", "TANGGAL"), never overwrite it!
+        for (var h = 0; h < schema.TOTAL_COLS; h++) {
+          var valStr = String(rVals[h] || "").trim();
+          if (valStr && isNaN(Number(valStr))) {
+            return;
+          }
+        }
+        needsRowWrite = false;
         for (var i = 0; i < schema.TOTAL_COLS; i++) {
-          if (Number(r3[i]) !== (i + 1) || r3[i] === "" || r3[i] === null) {
-            needsRow3Write = true;
+          if (Number(rVals[i]) !== (i + 1) || rVals[i] === "" || rVals[i] === null) {
+            needsRowWrite = true;
             break;
           }
         }
         if (maxCols > schema.TOTAL_COLS) {
           needsTrailingClear = false;
-          for (var t = schema.TOTAL_COLS; t < r3.length; t++) {
-            if (r3[t] !== "" && r3[t] !== null && r3[t] !== undefined) {
+          for (var t = schema.TOTAL_COLS; t < rVals.length; t++) {
+            if (rVals[t] !== "" && rVals[t] !== null && rVals[t] !== undefined) {
               needsTrailingClear = true;
               break;
             }
@@ -1325,11 +1357,11 @@ function repairRow3ColumnNumbers(sheet, optSchema) {
       }
     } catch (e) { }
 
-    if (needsRow3Write) {
-      sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
+    if (needsRowWrite) {
+      sheet.getRange(colnumRow, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
     }
     if (needsTrailingClear && maxCols > schema.TOTAL_COLS) {
-      sheet.getRange(3, schema.TOTAL_COLS + 1, 1, maxCols - schema.TOTAL_COLS).clearContent();
+      sheet.getRange(colnumRow, schema.TOTAL_COLS + 1, 1, maxCols - schema.TOTAL_COLS).clearContent();
     }
   } catch (e) { }
 }

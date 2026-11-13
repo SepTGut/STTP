@@ -393,12 +393,12 @@ console.log('✓ Test 16 Passed: doGet(e) enforces valid ?k= token and blocks mi
 assert.strictEqual(sandbox.getWriteColsWithoutFoto_(schema21), 20, '21-col schema with trailing COL_FOTO must write only 20 columns (Col A..T)');
 const collapseWriteCalls = [];
 const sheetGridRows = {
-  5: [1, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Satu', '', 2, 2, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow5PhotoId/view'],
-  6: [2, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Barang Dua', '', 3, 3, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow6PhotoId/view'],
-  7: [3, new Date(2026, 10, 6), '701', 12, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Baru', '', 1, 1, 'Set', '', '']
+  10: [1, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Satu', '', 2, 2, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow5PhotoId/view'],
+  11: [2, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Barang Dua', '', 3, 3, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow6PhotoId/view'],
+  12: [3, new Date(2026, 10, 6), '701', 12, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Baru', '', 1, 1, 'Set', '', '']
 };
 const mockCollapseSheet = {
-  getLastRow: () => 7,
+  getLastRow: () => 12,
   getRange: (startRow, startCol, numRows, numCols) => ({
     getValues: () => {
       const out = [];
@@ -423,24 +423,24 @@ const mockCollapseSheet = {
 };
 const collapsedRes = sandbox.collapseSttpGroupRangeAndShiftTrailingRow_(
   mockCollapseSheet,
-  5,
-  6,
-  7,
-  sheetGridRows[7].slice(),
+  10,
+  11,
+  12,
+  sheetGridRows[12].slice(),
   schema21,
   14
 );
 assert.strictEqual(collapsedRes, true);
 assert.strictEqual(collapseWriteCalls.length, 1);
 assert.strictEqual(collapseWriteCalls[0].numCols, 20, 'Collapse batch write must stop at column 20 and never touch COL_FOTO (col 21)');
-assert.strictEqual(sheetGridRows[5][20], 'https://drive.google.com/file/d/1KeepRow5PhotoId/view', 'Row 5 Col U photo must remain untouched');
-assert.strictEqual(sheetGridRows[6][20], 'https://drive.google.com/file/d/1KeepRow6PhotoId/view', 'Row 6 Col U photo must not be cleared or merged');
-assert.strictEqual(sheetGridRows[5][schema21.COL_DESKRIPSI - 1], 'Barang Satu\nBarang Dua', 'Items still collapse into multiline row 5');
+assert.strictEqual(sheetGridRows[10][20], 'https://drive.google.com/file/d/1KeepRow5PhotoId/view', 'Row 10 Col U photo must remain untouched');
+assert.strictEqual(sheetGridRows[11][20], 'https://drive.google.com/file/d/1KeepRow6PhotoId/view', 'Row 11 Col U photo must not be cleared or merged');
+assert.strictEqual(sheetGridRows[10][schema21.COL_DESKRIPSI - 1], 'Barang Satu\nBarang Dua', 'Items still collapse into multiline row 10');
 console.log('✓ Test 17 Passed: collapseSttpGroupRangeAndShiftTrailingRow_ excludes COL_FOTO (Col U) from sheet writes');
 
 // 18. Test generateSampleSttpData creates realistic test documents with completely blank COL_FOTO
 const sampleGrid = {};
-let sampleLastRow = 3;
+let sampleLastRow = 9;
 const mockSampleSheet = {
   getLastRow: () => sampleLastRow,
   getMaxColumns: () => 21,
@@ -506,6 +506,50 @@ const printSamplePayload = sandbox.buildSttpPrintPayloadFromRows_(allSampleRows,
 assert.ok(printSamplePayload, 'Print payload must build successfully from sample data');
 assert.ok(printSamplePayload.materialList.length > 0, 'Material list must not be empty');
 console.log('✓ Test 18 Passed: generateSampleSttpData creates realistic test data and leaves COL_FOTO completely blank');
+
+// 19. Test getSttpColumnSchema detects headers when headers are placed on Row 8 and Row 9 (with rows 1-7 for logo/title)
+const mockRow89Sheet = {
+  getLastColumn: () => 21,
+  getRange: (startRow, startCol, numRows, numCols) => {
+    const matrix = [];
+    for (let r = 1; r <= numRows; r++) {
+      const row = new Array(numCols).fill('');
+      if (r === 1) {
+        row[0] = 'PT REKA METRIDA - STTPP 2026';
+      } else if (r === 8) {
+        row[0] = 'NO';
+        row[1] = 'TANGGAL';
+        row[2] = 'NO URUT TAHUN';
+        row[3] = 'NO URUT BULAN';
+        row[4] = 'KODE PEJABAT';
+        row[5] = 'KODE TYPE';
+        row[6] = 'UNIT';
+        row[7] = 'BULAN';
+        row[8] = 'TAHUN';
+        row[9] = 'PROYEK';
+        row[10] = 'PIC';
+        row[11] = 'ITEM';
+        row[12] = 'KODE MATERIAL';
+        row[13] = 'DESKRIPSI BARANG';
+        row[14] = 'KERETA';
+        row[15] = 'QTY';
+        row[16] = 'TOTAL';
+        row[17] = 'SATUAN';
+        row[18] = 'KETERANGAN';
+        row[19] = 'FOTO DOKUMENTASI';
+      }
+      matrix.push(row);
+    }
+    return { getValues: () => matrix };
+  }
+};
+const customHeaderSchema = sandbox.getSttpColumnSchema(mockRow89Sheet);
+assert.strictEqual(customHeaderSchema.COL_NO, 1);
+assert.strictEqual(customHeaderSchema.COL_TANGGAL, 2);
+assert.strictEqual(customHeaderSchema.COL_ITEM, 12);
+assert.strictEqual(customHeaderSchema.COL_DESKRIPSI, 14);
+assert.strictEqual(customHeaderSchema.COL_FOTO, 20);
+console.log('✓ Test 19 Passed: getSttpColumnSchema successfully detects headers on Row 8/9 with rows 1-7 for custom title/logo');
 
 
 

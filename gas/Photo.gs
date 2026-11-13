@@ -171,15 +171,21 @@ function ensureFotoColumnExists_(sheet) {
       sheet.insertColumnAfter(sheet.getMaxColumns());
     }
 
-    var colHeader = String(sheet.getRange(1, targetFotoCol).getValue() || "").trim().toUpperCase();
-    if (colHeader.indexOf("FOTO") === -1) {
-      sheet.getRange(1, targetFotoCol).setValue("FOTO DOKUMENTASI");
-      try {
-        sheet.getRange(1, targetFotoCol, 2, 1).mergeVertically();
-      } catch (mergeErr) { }
-      sheet.getRange(3, targetFotoCol).setValue(targetFotoCol);
+    var colHeader = "";
+    var scanLimit = Math.max((typeof STTP_START_ROW !== "undefined" ? STTP_START_ROW - 1 : 9), 1);
+    var checkVals = sheet.getRange(1, targetFotoCol, scanLimit, 1).getValues();
+    for (var cv = 0; cv < checkVals.length; cv++) {
+      var cellVal = String(checkVals[cv][0] || "").trim().toUpperCase();
+      if (cellVal.indexOf("FOTO") !== -1 || cellVal.indexOf("DOKUMENTASI") !== -1) {
+        colHeader = cellVal;
+        break;
+      }
+    }
 
-      var hRange = sheet.getRange(1, targetFotoCol, 3, 1);
+    if (colHeader === "") {
+      var targetHeaderRow = Math.max((typeof STTP_START_ROW !== "undefined" ? STTP_START_ROW - 1 : 9), 1);
+      sheet.getRange(targetHeaderRow, targetFotoCol).setValue("FOTO DOKUMENTASI");
+      var hRange = sheet.getRange(targetHeaderRow, targetFotoCol, 1, 1);
       hRange.setHorizontalAlignment("center");
       hRange.setVerticalAlignment("middle");
       hRange.setFontWeight("bold");
