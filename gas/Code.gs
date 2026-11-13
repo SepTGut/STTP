@@ -38,7 +38,9 @@ function onOpen() {
     .addItem('🔓 Pecah Baris STTPP Aktif (Edit per Item)', 'expandActiveSttpRow')
     .addItem('🔀 Pecah Semua Baris Multiline (Bulk Split)', 'migrateAndSplitMultilineSttp')
     .addItem('🧹 Bersihkan Baris Kosong', 'cleanOrphanedRows')
-    .addItem('🧹 Bersihkan Kolom Duplikat (ITEM & KODE)', 'runCleanupDuplicateColumnsUi');
+    .addItem('🧹 Bersihkan Kolom Duplikat (ITEM & KODE)', 'runCleanupDuplicateColumnsUi')
+    .addSeparator()
+    .addItem('🎲 Generate Data Uji / Acak (Testing)', 'generateSampleSttpDataUi');
 
   var helpMenu = ui.createMenu('📖 Bantuan & Informasi')
     .addItem('📗 Panduan Penggunaan Spreadsheet STTPP', 'openSpreadsheetTutorialDialog')
@@ -350,6 +352,7 @@ function getMaterialDatabaseMap() {
 
   // 2. Fetch from PRIMARY SOURCE: Local DataBase sheet (Cols B to E, starting row 5)
   var loadedFromLocal = false;
+  var loadedPrimaryCatalog = false;
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ss.getSheetByName(MATERIALDB_SHEET_NAME);
@@ -383,6 +386,7 @@ function getMaterialDatabaseMap() {
           }
           if (Object.keys(_materialMemoryCache).length > 0) {
             loadedFromLocal = true;
+            loadedPrimaryCatalog = true;
           }
         }
       }
@@ -415,6 +419,9 @@ function getMaterialDatabaseMap() {
               };
             }
           }
+        }
+        if (Object.keys(_materialMemoryCache).length > 0) {
+          loadedPrimaryCatalog = true;
         }
       }
     } catch (csvErr) {
@@ -461,7 +468,7 @@ function getMaterialDatabaseMap() {
 
   _materialsLoadedInRam = Object.keys(_materialMemoryCache).length > 0;
 
-  if (_materialsLoadedInRam) {
+  if (loadedPrimaryCatalog && _materialsLoadedInRam) {
     try {
       var cacheService = CacheService.getScriptCache();
       var fullJson = JSON.stringify(_materialMemoryCache);

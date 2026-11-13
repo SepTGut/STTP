@@ -75,16 +75,20 @@ function migrateAndSplitMultilineSttp() {
     sheet.insertRowsAfter(sheet.getMaxRows(), requiredTotalSheetRows - sheet.getMaxRows());
   }
 
-  // Clear existing data range and write expanded rows in 1 batch
+  // Clear existing data range and write expanded rows in 1 batch (excluding COL_FOTO)
+  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
   var clearCount = Math.max(numRows, expandedRows.length);
-  var writeMatrix = expandedRows.slice();
+  var writeMatrix = [];
+  for (var wr = 0; wr < expandedRows.length; wr++) {
+    writeMatrix.push(expandedRows[wr].slice(0, writeCols));
+  }
   while (writeMatrix.length < clearCount) {
-    var emptyRow = new Array(schema.TOTAL_COLS);
-    for (var ec = 0; ec < schema.TOTAL_COLS; ec++) emptyRow[ec] = "";
+    var emptyRow = new Array(writeCols);
+    for (var ec = 0; ec < writeCols; ec++) emptyRow[ec] = "";
     writeMatrix.push(emptyRow);
   }
 
-  var targetRange = sheet.getRange(STTP_START_ROW, 1, writeMatrix.length, schema.TOTAL_COLS);
+  var targetRange = sheet.getRange(STTP_START_ROW, 1, writeMatrix.length, writeCols);
   targetRange.setValues(writeMatrix);
 
   applySttpVisualFormatting_(sheet, expandedRows.length, schema);
@@ -159,20 +163,24 @@ function fixFormat() {
 
   if (ui) ss.toast("Menggabungkan & menstandardisasi baris STTPP...", "Fix Format", 5);
 
+  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
   var fullRange = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS);
   var rawValues = fullRange.getValues();
 
   var stats = collapseAndStandardizeSttpRowsInMemory_(rawValues, schema);
   var collapsedRows = stats.collapsedRows;
 
-  var writeMatrix = collapsedRows.slice();
+  var writeMatrix = [];
+  for (var cr = 0; cr < collapsedRows.length; cr++) {
+    writeMatrix.push(collapsedRows[cr].slice(0, writeCols));
+  }
   while (writeMatrix.length < numRows) {
-    var emptyRow = new Array(schema.TOTAL_COLS);
-    for (var ec = 0; ec < schema.TOTAL_COLS; ec++) emptyRow[ec] = "";
+    var emptyRow = new Array(writeCols);
+    for (var ec = 0; ec < writeCols; ec++) emptyRow[ec] = "";
     writeMatrix.push(emptyRow);
   }
 
-  fullRange.setValues(writeMatrix);
+  sheet.getRange(STTP_START_ROW, 1, numRows, writeCols).setValues(writeMatrix);
   applySttpVisualFormatting_(sheet, Math.max(collapsedRows.length, 1), schema);
   SpreadsheetApp.flush();
 
@@ -228,8 +236,11 @@ function collapseAndStandardizeSttpRowsInMemory_(rawValues, schema) {
     }
 
     var yrVal = parseInt(row[schema.COL_TAHUN - 1], 10);
-    var normYear = (!isNaN(yrVal) && yrVal >= 2020 && yrVal <= 2100) ? yrVal : 2026;
-    if (isNaN(yrVal) || yrVal < 2024 || yrVal > 2030) {
+    var fallbackYr = isValidDateObj(row[schema.COL_TANGGAL - 1])
+      ? row[schema.COL_TANGGAL - 1].getFullYear()
+      : (isValidDateObj(lastValidDate) ? lastValidDate.getFullYear() : new Date().getFullYear());
+    var normYear = (!isNaN(yrVal) && yrVal >= 2020 && yrVal <= 2100) ? yrVal : fallbackYr;
+    if (isNaN(yrVal) || yrVal < 2024 || yrVal > 2100) {
       fixedNoCount++;
     }
 
@@ -296,10 +307,7 @@ function collapseAndStandardizeSttpRowsInMemory_(rawValues, schema) {
       collapsedGroupsCount++;
     }
     var targetSheetRow = STTP_START_ROW + g;
-    var mergedPhotos = (typeof mergePhotoRefsFromRows_ === "function")
-      ? mergePhotoRefsFromRows_(grp.rows, schema)
-      : [];
-    var packed = packItemsIntoMultilineRowData_(grp.anchorRow, grp.items, targetSheetRow, schema, mergedPhotos);
+    var packed = packItemsIntoMultilineRowData_(grp.anchorRow, grp.items, targetSheetRow, schema);
     collapsedRows.push(packed);
   }
 
@@ -371,7 +379,7 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       newRow[schema.COL_TYPE - 1] = row[schema.COL_TYPE - 1] || "GEN";
       newRow[schema.COL_UNIT - 1] = row[schema.COL_UNIT - 1] || "PPO";
       newRow[schema.COL_BULAN - 1] = row[schema.COL_BULAN - 1];
-      newRow[schema.COL_TAHUN - 1] = row[schema.COL_TAHUN - 1] || 2026;
+      newRow[schema.COL_TAHUN - 1] = resolveRowYear_(row, schema, isValidDateObj(lastValidDate) ? lastValidDate.getFullYear() : new Date().getFullYear());
       newRow[schema.COL_PROYEK - 1] = row[schema.COL_PROYEK - 1] !== "" && row[schema.COL_PROYEK - 1] !== null ? row[schema.COL_PROYEK - 1] : "All";
       if (schema.COL_KET) {
         newRow[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
@@ -380,7 +388,11 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       if (schema.COL_ITEM) newRow[schema.COL_ITEM - 1] = i + 1;
       if (schema.COL_KODE) newRow[schema.COL_KODE - 1] = itm.kode || "";
       newRow[schema.COL_DESKRIPSI - 1] = itm.deskripsiSpesifikasi || "";
-      newRow[schema.COL_KERETA - 1] = row[schema.COL_KERETA - 1] || "";
+      if (schema.COL_KERETA) {
+        newRow[schema.COL_KERETA - 1] = (itm.kereta !== undefined && itm.kereta !== "")
+          ? itm.kereta
+          : (items.length === 1 ? (row[schema.COL_KERETA - 1] || "") : "");
+      }
 
       var qNum = Number(String(itm.qty || "").replace(",", "."));
       var cleanQty = (itm.qty !== "" && !isNaN(qNum)) ? qNum : (itm.qty || "");
@@ -427,16 +439,13 @@ function expandActiveSttpRow() {
     return;
   }
 
+  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
   var rowData = sheet.getRange(activeRow, 1, 1, schema.TOTAL_COLS).getValues()[0];
   var items = parseRowIntoMaterialItems(rowData, schema);
   if (items.length <= 1) {
     ss.toast("Baris ini hanya memiliki 1 item (tidak perlu dipecah).", "Info STTPP", 3);
     return;
   }
-
-  var rowPhotos = (typeof extractPhotoRefsFromRow_ === "function")
-    ? extractPhotoRefsFromRow_(rowData, schema)
-    : [];
 
   // Insert (items.length - 1) rows right below activeRow
   sheet.insertRowsAfter(activeRow, items.length - 1);
@@ -445,16 +454,19 @@ function expandActiveSttpRow() {
   for (var i = 0; i < items.length; i++) {
     var rNum = activeRow + i;
     var itm = items[i];
-    var singleItemRow = packItemsIntoMultilineRowData_(rowData, [itm], rNum, schema, i === 0 ? rowPhotos : []);
+    var singleItemRow = packItemsIntoMultilineRowData_(rowData, [itm], rNum, schema).slice(0, writeCols);
     if (schema.COL_ITEM) singleItemRow[schema.COL_ITEM - 1] = i + 1;
     expandedSlice.push(singleItemRow);
   }
 
-  sheet.getRange(activeRow, 1, expandedSlice.length, schema.TOTAL_COLS).setValues(expandedSlice);
+  sheet.getRange(activeRow, 1, expandedSlice.length, writeCols).setValues(expandedSlice);
+  if (typeof repairColASequentialNumbers === "function") {
+    repairColASequentialNumbers(sheet, schema);
+  }
   try {
     sheet.autoResizeRows(activeRow, expandedSlice.length);
   } catch (e) { }
-  ss.toast("Baris STTPP dipecah menjadi " + items.length + " baris item. Akan otomatis digabung kembali saat Cetak / STTPP baru.", "Pecah Baris", 4);
+  ss.toast("Baris STTPP dipecah menjadi " + items.length + " baris item. Akan otomatis digabung kembali saat membuat STTPP baru.", "Pecah Baris", 4);
 }
 
 /**
@@ -501,10 +513,12 @@ function standardizeSttpRowsInMemory_(values, schema) {
       }
     }
 
-    // Repair corrupted year (e.g. 202 -> 2026)
+    // Repair corrupted year (e.g. 202 -> derived from TANGGAL or current year)
     var yrVal = parseInt(row[schema.COL_TAHUN - 1], 10);
-    if (isNaN(yrVal) || yrVal < 2024 || yrVal > 2030) {
-      row[schema.COL_TAHUN - 1] = 2026;
+    if (isNaN(yrVal) || yrVal < 2024 || yrVal > 2100) {
+      row[schema.COL_TAHUN - 1] = isValidDateObj(row[schema.COL_TANGGAL - 1])
+        ? row[schema.COL_TANGGAL - 1].getFullYear()
+        : new Date().getFullYear();
       fixedNoCount++;
     }
 
@@ -667,5 +681,304 @@ function normalizeSttpUomString(uom) {
     "CAL": "Cal"
   };
   return map[up] || clean;
+}
+
+// ============================================
+// RANDOM / SAMPLE TEST DATA GENERATOR
+// ============================================
+
+/**
+ * UI menu handler: Prompts the user for document count and generates sample test data.
+ */
+function generateSampleSttpDataUi() {
+  var ui = null;
+  try {
+    ui = SpreadsheetApp.getUi();
+  } catch (e) { }
+
+  if (!ui) {
+    return generateSampleSttpData(5);
+  }
+
+  var promptRes = ui.prompt(
+    "🎲 Generate Data Uji STTPP (Random Data)",
+    "Masukkan jumlah dokumen STTPP contoh yang ingin dibuat (misal: 3 s/d 10):\n\n" +
+    "• Data contoh bervariasi: Single Item, Multi-baris (untuk tes Merge), dan Multiline (untuk tes Split/Cetak).\n" +
+    "• Kolom Foto (FOTO DOKUMENTASI) sengaja dikosongkan.",
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (promptRes.getSelectedButton() !== ui.Button.OK) {
+    return;
+  }
+
+  var textVal = promptRes.getResponseText().trim();
+  var count = parseInt(textVal, 10);
+  if (isNaN(count) || count <= 0) {
+    count = 5;
+  }
+  if (count > 50) count = 50;
+
+  var res = generateSampleSttpData(count);
+  if (res && res.success) {
+    ui.alert(
+      "Berhasil!",
+      "✓ Berhasil menambahkan " + res.docsCreated + " dokumen STTPP contoh (" + res.rowsAdded + " baris data) pada baris " + res.startRow + " s/d " + res.endRow + ".\n\n" +
+      "- No. Urut Tahun: " + res.firstNoTahun + " s/d " + res.lastNoTahun + "\n" +
+      "- Variasi: Single Item, Multi-baris (siap dites Merge saat mulai STTPP baru), dan Multiline.\n" +
+      "- Kolom Foto: Dikosongkan sesuai permintaan.",
+      ui.ButtonSet.OK
+    );
+  } else {
+    ui.alert("Gagal", (res && res.error) ? res.error : "Terjadi kesalahan saat membuat data uji.", ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Generates realistic random/sample STTPP data for testing purposes.
+ * Leaves COL_FOTO (Col U) completely blank as requested.
+ *
+ * @param {number} [optCount=5] Number of STTPP documents to generate.
+ * @param {Sheet} [optSheet] Target sheet (defaults to active STTP 2026 sheet).
+ * @return {Object} Statistics and generated row details.
+ */
+function generateSampleSttpData(optCount, optSheet) {
+  var count = (typeof optCount === "number" && optCount > 0) ? Math.min(optCount, 50) : 5;
+  var ss = null;
+  try {
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+  } catch (e) { }
+
+  var sheet = optSheet || ((typeof getSttpSheet === "function") ? getSttpSheet(ss) : null);
+  if (!sheet) {
+    return { success: false, error: "Sheet STTP tidak ditemukan." };
+  }
+
+  var schema = (typeof getSttpColumnSchema === "function") ? getSttpColumnSchema(sheet) : null;
+  if (!schema) {
+    return { success: false, error: "Schema kolom tidak dapat dideteksi." };
+  }
+
+  var sampleCatalog = [
+    { kode: "22B58SP83101ASX00", desc: "Connector Housing Harting 09 32 018 3101", satuan: "Pcs", qty: 2, kereta: "TS 1" },
+    { kode: "22D17KU00015GCX00", desc: "Skun Fork non Insulated 1.5mm", satuan: "Pcs", qty: 100, kereta: "TS 1" },
+    { kode: "22C11PL00001IDX00", desc: "Cable Tie 200mm Hitam UV Resistant", satuan: "Pack", qty: 5, kereta: "-" },
+    { kode: "22E04BT00006SSX00", desc: "Baut M6x20 Hex Stainless Steel SUS304", satuan: "Pcs", qty: 50, kereta: "TS 2" },
+    { kode: "22F12TB00010PHX00", desc: "Terminal Block Phoenix UK 5N Gray", satuan: "Pcs", qty: 25, kereta: "TS 2" },
+    { kode: "22G08RL00002OMN00", desc: "Relay Omron MY4N 24VDC with Base", satuan: "Set", qty: 4, kereta: "TC1" },
+    { kode: "22H15MC00001SCH00", desc: "Miniature Circuit Breaker (MCB) 1P 6A Schneider", satuan: "Pcs", qty: 3, kereta: "M1" },
+    { kode: "22J02SL00005HVX00", desc: "Spiral Wrapping Band KS-10 Hitam", satuan: "Roll", qty: 2, kereta: "-" },
+    { kode: "", desc: "Sticker A3 Glossy Safety Sign Jalur Evakuasi", satuan: "Lbr", qty: 10, kereta: "-" },
+    { kode: "", desc: "Solasi Listrik Nitto 21 PVC Tape Hitam", satuan: "Roll", qty: 8, kereta: "TS 1" },
+    { kode: "22K09CB00003FDX00", desc: "Kabel NYAF 1x2.5mm Merah 450/750V", satuan: "Mtr", qty: 75, kereta: "TS 2" },
+    { kode: "22L05GL00001NPX00", desc: "Cable Gland PG16 IP68 Brass", satuan: "Pcs", qty: 12, kereta: "TS 1" },
+    { kode: "22M01LP00004LED00", desc: "Lampu Indikator Panel LED 24VDC Hijau", satuan: "Pcs", qty: 6, kereta: "TC2" },
+    { kode: "22N07FS00002GLS00", desc: "Glass Fuse 5x20mm 2A Fast Acting", satuan: "Box", qty: 2, kereta: "-" }
+  ];
+
+  var sampleProjects = ["All", "612", "LRT Jabodebek", "KRL INKA"];
+  var samplePics = ["Aang", "Budi", "Siti", "Rian", "Dedi"];
+  var sampleKets = ["Gudang Transit", "Surplus Proyek", "Material Baru", "Kebutuhan Wiring", "Stock Cadangan", "-"];
+
+  var today = new Date();
+  var romanMonth = (typeof ROMAN_MONTHS !== "undefined" && ROMAN_MONTHS[today.getMonth()])
+    ? ROMAN_MONTHS[today.getMonth()]
+    : "XI";
+  var currentYear = today.getFullYear();
+
+  var seqInfo = (typeof getNextSttpSequenceInfo === "function")
+    ? getNextSttpSequenceInfo(today, sheet)
+    : { nextNoTahun: 1, nextNoBulan: 1 };
+
+  var curNoTahunInt = seqInfo.nextNoTahun || 1;
+  var curNoBulanInt = seqInfo.nextNoBulan || 1;
+
+  var lastRow = sheet.getLastRow ? sheet.getLastRow() : 3;
+  var startWriteRow = Math.max(lastRow + 1, STTP_START_ROW);
+
+  var newRows = [];
+  var firstNoTahunStr = String(curNoTahunInt).padStart(3, '0');
+  var lastNoTahunStr = firstNoTahunStr;
+  var catalogIdx = Math.floor(Math.random() * sampleCatalog.length);
+
+  for (var d = 0; d < count; d++) {
+    var noTahunPadded = String(curNoTahunInt).padStart(3, '0');
+    lastNoTahunStr = noTahunPadded;
+    var noBulanInt = curNoBulanInt;
+
+    var proyek = sampleProjects[d % sampleProjects.length];
+    var pic = samplePics[d % samplePics.length];
+
+    // Cycle through 3 distinct test patterns:
+    // 0: Multi-row STTPP (multiple rows sharing 1 STTPP number, Item 1, 2, 3...)
+    // 1: Multiline STTPP (1 row with \n in items, pre-collapsed)
+    // 2: Single-item STTPP (1 row, 1 item)
+    var pattern = d % 3;
+
+    if (pattern === 0) {
+      // Pattern 0: Multi-row STTPP
+      var numItems = 2 + (d % 2);
+      for (var itmIdx = 1; itmIdx <= numItems; itmIdx++) {
+        var mat = sampleCatalog[catalogIdx % sampleCatalog.length];
+        catalogIdx++;
+        var ketNote = sampleKets[catalogIdx % sampleKets.length];
+
+        var row = new Array(schema.TOTAL_COLS);
+        for (var c0 = 0; c0 < schema.TOTAL_COLS; c0++) row[c0] = "";
+
+        row[schema.COL_NO - 1] = "";
+        row[schema.COL_TANGGAL - 1] = today;
+        row[schema.COL_NO_TAHUN - 1] = noTahunPadded;
+        row[schema.COL_NO_BULAN - 1] = noBulanInt;
+        row[schema.COL_PEJABAT - 1] = "REKA";
+        row[schema.COL_TYPE - 1] = "GEN";
+        row[schema.COL_UNIT - 1] = "PPO";
+        row[schema.COL_BULAN - 1] = romanMonth;
+        row[schema.COL_TAHUN - 1] = currentYear;
+        row[schema.COL_PROYEK - 1] = proyek;
+        if (schema.COL_KET) row[schema.COL_KET - 1] = "STTP";
+        row[schema.COL_PIC - 1] = pic;
+
+        if (schema.COL_ITEM) row[schema.COL_ITEM - 1] = itmIdx;
+        if (schema.COL_KODE) row[schema.COL_KODE - 1] = mat.kode;
+        row[schema.COL_DESKRIPSI - 1] = mat.desc;
+        if (schema.COL_KERETA) row[schema.COL_KERETA - 1] = mat.kereta;
+        row[schema.COL_QTY - 1] = mat.qty;
+        if (schema.COL_TOTAL) row[schema.COL_TOTAL - 1] = mat.qty;
+        row[schema.COL_SATUAN - 1] = mat.satuan;
+        row[schema.COL_KETERANGAN - 1] = ketNote;
+        if (schema.COL_FOTO) row[schema.COL_FOTO - 1] = ""; // NO PHOTO
+
+        newRows.push(row);
+      }
+    } else if (pattern === 1) {
+      // Pattern 1: Multiline STTPP
+      var numItemsMl = 2 + ((d + 1) % 2);
+      var mlItems = [];
+      var mlKodes = [];
+      var mlDescs = [];
+      var mlKeretas = [];
+      var mlQtys = [];
+      var mlSatuans = [];
+      var mlKets = [];
+      var totalQtySum = 0;
+
+      for (var m = 1; m <= numItemsMl; m++) {
+        var matMl = sampleCatalog[catalogIdx % sampleCatalog.length];
+        catalogIdx++;
+        var ketNoteMl = sampleKets[catalogIdx % sampleKets.length];
+
+        mlItems.push(m);
+        mlKodes.push(matMl.kode || "-");
+        mlDescs.push(matMl.desc);
+        mlKeretas.push(matMl.kereta || "-");
+        mlQtys.push(matMl.qty);
+        totalQtySum += matMl.qty;
+        mlSatuans.push(matMl.satuan);
+        mlKets.push(ketNoteMl);
+      }
+
+      var mlRow = new Array(schema.TOTAL_COLS);
+      for (var c1 = 0; c1 < schema.TOTAL_COLS; c1++) mlRow[c1] = "";
+
+      mlRow[schema.COL_NO - 1] = "";
+      mlRow[schema.COL_TANGGAL - 1] = today;
+      mlRow[schema.COL_NO_TAHUN - 1] = noTahunPadded;
+      mlRow[schema.COL_NO_BULAN - 1] = noBulanInt;
+      mlRow[schema.COL_PEJABAT - 1] = "REKA";
+      mlRow[schema.COL_TYPE - 1] = "GEN";
+      mlRow[schema.COL_UNIT - 1] = "PPO";
+      mlRow[schema.COL_BULAN - 1] = romanMonth;
+      mlRow[schema.COL_TAHUN - 1] = currentYear;
+      mlRow[schema.COL_PROYEK - 1] = proyek;
+      if (schema.COL_KET) mlRow[schema.COL_KET - 1] = "STTP";
+      mlRow[schema.COL_PIC - 1] = pic;
+
+      if (schema.COL_ITEM) mlRow[schema.COL_ITEM - 1] = mlItems.join("\n");
+      if (schema.COL_KODE) mlRow[schema.COL_KODE - 1] = mlKodes.join("\n");
+      mlRow[schema.COL_DESKRIPSI - 1] = mlDescs.join("\n");
+      if (schema.COL_KERETA) mlRow[schema.COL_KERETA - 1] = mlKeretas.join("\n");
+      mlRow[schema.COL_QTY - 1] = mlQtys.join("\n");
+      if (schema.COL_TOTAL) mlRow[schema.COL_TOTAL - 1] = totalQtySum;
+      mlRow[schema.COL_SATUAN - 1] = mlSatuans.join("\n");
+      mlRow[schema.COL_KETERANGAN - 1] = mlKets.join("\n");
+      if (schema.COL_FOTO) mlRow[schema.COL_FOTO - 1] = ""; // NO PHOTO
+
+      newRows.push(mlRow);
+    } else {
+      // Pattern 2: Single-item STTPP
+      var matS = sampleCatalog[catalogIdx % sampleCatalog.length];
+      catalogIdx++;
+      var ketNoteS = sampleKets[catalogIdx % sampleKets.length];
+
+      var sRow = new Array(schema.TOTAL_COLS);
+      for (var c2 = 0; c2 < schema.TOTAL_COLS; c2++) sRow[c2] = "";
+
+      sRow[schema.COL_NO - 1] = "";
+      sRow[schema.COL_TANGGAL - 1] = today;
+      sRow[schema.COL_NO_TAHUN - 1] = noTahunPadded;
+      sRow[schema.COL_NO_BULAN - 1] = noBulanInt;
+      sRow[schema.COL_PEJABAT - 1] = "REKA";
+      sRow[schema.COL_TYPE - 1] = "GEN";
+      sRow[schema.COL_UNIT - 1] = "PPO";
+      sRow[schema.COL_BULAN - 1] = romanMonth;
+      sRow[schema.COL_TAHUN - 1] = currentYear;
+      sRow[schema.COL_PROYEK - 1] = proyek;
+      if (schema.COL_KET) sRow[schema.COL_KET - 1] = "STTP";
+      sRow[schema.COL_PIC - 1] = pic;
+
+      if (schema.COL_ITEM) sRow[schema.COL_ITEM - 1] = 1;
+      if (schema.COL_KODE) sRow[schema.COL_KODE - 1] = matS.kode;
+      sRow[schema.COL_DESKRIPSI - 1] = matS.desc;
+      if (schema.COL_KERETA) sRow[schema.COL_KERETA - 1] = matS.kereta;
+      sRow[schema.COL_QTY - 1] = matS.qty;
+      if (schema.COL_TOTAL) sRow[schema.COL_TOTAL - 1] = matS.qty;
+      sRow[schema.COL_SATUAN - 1] = matS.satuan;
+      sRow[schema.COL_KETERANGAN - 1] = ketNoteS;
+      if (schema.COL_FOTO) sRow[schema.COL_FOTO - 1] = ""; // NO PHOTO
+
+      newRows.push(sRow);
+    }
+
+    curNoTahunInt++;
+    curNoBulanInt++;
+  }
+
+  if (newRows.length === 0) {
+    return { success: false, error: "Tidak ada baris yang dibuat." };
+  }
+
+  // Write new rows in 1 batch call (without touching or populating COL_FOTO)
+  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
+  var writeSlice = [];
+  for (var w = 0; w < newRows.length; w++) {
+    writeSlice.push(newRows[w].slice(0, writeCols));
+  }
+
+  var targetRange = sheet.getRange(startWriteRow, 1, writeSlice.length, writeCols);
+  targetRange.setValues(writeSlice);
+
+  if (typeof repairColASequentialNumbers === "function") {
+    repairColASequentialNumbers(sheet, schema);
+  }
+  if (typeof applySttpVisualFormatting_ === "function") {
+    var totalDataRows = (sheet.getLastRow ? sheet.getLastRow() : (startWriteRow + writeSlice.length - 1)) - STTP_START_ROW + 1;
+    applySttpVisualFormatting_(sheet, Math.max(totalDataRows, 1), schema);
+  }
+
+  try {
+    sheet.setActiveRange(sheet.getRange(startWriteRow, schema.COL_ITEM || 13));
+  } catch (e) { }
+
+  return {
+    success: true,
+    docsCreated: count,
+    rowsAdded: newRows.length,
+    startRow: startWriteRow,
+    endRow: startWriteRow + newRows.length - 1,
+    firstNoTahun: firstNoTahunStr,
+    lastNoTahun: lastNoTahunStr,
+    generatedRows: newRows
+  };
 }
 

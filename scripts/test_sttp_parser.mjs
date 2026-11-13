@@ -25,6 +25,41 @@ const sandbox = {
       setProperty: () => {}
     })
   },
+  SpreadsheetApp: {
+    BorderStyle: { SOLID: 'SOLID' }
+  },
+  HtmlService: {
+    XFrameOptionsMode: { ALLOWALL: 'ALLOWALL' },
+    createHtmlOutput: (html) => {
+      const obj = {
+        _html: html,
+        _title: '',
+        setTitle(t) { obj._title = t; return obj; },
+        addMetaTag() { return obj; },
+        setXFrameOptionsMode() { return obj; },
+        getContent() { return obj._html; }
+      };
+      return obj;
+    },
+    createTemplateFromFile: (name) => {
+      const tpl = {
+        _name: name,
+        evaluate() {
+          const obj = {
+            _title: '',
+            setTitle(t) { obj._title = t; return obj; },
+            addMetaTag() { return obj; },
+            setXFrameOptionsMode() { return obj; },
+            getContent() { return 'TEMPLATE:' + name; }
+          };
+          return obj;
+        }
+      };
+      return tpl;
+    }
+  },
+  PAGE_SIZE: 15,
+  getLogoSafe: () => 'data:image/png;base64,test',
   getMasterSettings: () => ({
     template: '{noTahun}.{noBulan}/{pejabat}/{ket}/{unit}/{month}/{year}',
     pejabat: 'REKA',
@@ -168,7 +203,7 @@ assert.strictEqual(parsedItemsWithUrl[0].keterangan, 'Catatan Penting Item 1');
 assert.strictEqual(parsedItemsWithUrl[1].keterangan, '', 'URL line in KETERANGAN must not appear as item text note');
 console.log('✓ Test 7 Passed: URL lines in KETERANGAN are extracted as photo refs and stripped from item notes');
 
-// 8. Test collapsing 3 rows merges photo links from all rows into Col U (de-duplicated by Drive File ID)
+// 8. Test collapsing 3 rows leaves anchor row COL_FOTO untouched (does NOT merge photo links across rows)
 const multiRowsWithPhotos = [
   ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '22B58SP83101ASX00', 'Connector Housing', '', 2, '', 'Pcs', '', 'https://drive.google.com/file/d/1PhotoFileIdAAAAAAAAAAAAAAA0001/view'],
   ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Sticker A3 Glossy', '', 1, '', 'Lbr', 'https://drive.google.com/open?id=1PhotoFileIdAAAAAAAAAAAAAAA0001', 'https://drive.google.com/file/d/1PhotoFileIdBBBBBBBBBBBBBBB0002/view'],
@@ -177,15 +212,15 @@ const multiRowsWithPhotos = [
 const collapsePhotoStats = sandbox.collapseAndStandardizeSttpRowsInMemory_(multiRowsWithPhotos, schema21);
 assert.strictEqual(collapsePhotoStats.collapsedRows.length, 1);
 const collapsedPhotoRow = collapsePhotoStats.collapsedRows[0];
-const mergedFotoCol = collapsedPhotoRow[schema21.COL_FOTO - 1].split('\n');
-assert.strictEqual(mergedFotoCol.length, 3, 'Duplicate Drive file ID should be deduplicated into 3 unique photo links');
+const anchorFotoCol = collapsedPhotoRow[schema21.COL_FOTO - 1].split('\n');
+assert.strictEqual(anchorFotoCol.length, 1, 'Collapsing must keep anchor row COL_FOTO untouched without merging photos across rows');
 assert.strictEqual(collapsedPhotoRow[schema21.COL_KETERANGAN - 1], '-\n-\nSurplus Gudang', 'Item notes stay aligned in Col T without URLs');
-console.log('✓ Test 8 Passed: Collapsing multi-row STTPP merges and deduplicates all photo links into Column U');
+console.log('✓ Test 8 Passed: Collapsing multi-row STTPP preserves anchor COL_FOTO without merging photo column');
 
 // 9. Test splitMultilineSttpRowsInMemory_ keeps photos only on Item 1's row
 const splitPhotoResult = sandbox.splitMultilineSttpRowsInMemory_([collapsedPhotoRow], schema21);
 assert.strictEqual(splitPhotoResult.expandedRows.length, 3, 'Collapsed row should split back into 3 item rows');
-assert.strictEqual(splitPhotoResult.expandedRows[0][schema21.COL_FOTO - 1].split('\n').length, 3, 'Item 1 row keeps all 3 photo links');
+assert.strictEqual(splitPhotoResult.expandedRows[0][schema21.COL_FOTO - 1].split('\n').length, 1, 'Item 1 row keeps anchor photo link only');
 assert.strictEqual(splitPhotoResult.expandedRows[1][schema21.COL_FOTO - 1], '', 'Item 2 row has empty COL_FOTO (no duplication)');
 assert.strictEqual(splitPhotoResult.expandedRows[2][schema21.COL_FOTO - 1], '', 'Item 3 row has empty COL_FOTO (no duplication)');
 console.log('✓ Test 9 Passed: Splitting multiline STTPP row keeps photo links on Item 1 row only');
@@ -296,6 +331,183 @@ const userRow = userCollapsed.collapsedRows[0];
 assert.strictEqual(userRow[schema20.COL_QTY - 1], '1\n1\n2\n3\n4', 'QTY must keep all item lines');
 assert.strictEqual(userRow[schema20.COL_TOTAL - 1], 11, 'TOTAL must calculate sum 1 + 1 + 2 + 3 + 4 = 11 instead of keeping only 1');
 console.log('✓ Test 12 Passed: Collapsing multi-row STTPP sums QTY [1, 1, 2, 3, 4] into TOTAL = 11');
+
+// 13. Test per-item KETERANGAN notes stay aligned when extra photo URL line is appended
+const rowKetPlusPhotoUrl = [
+  1, new Date(2026, 10, 6), '603', 9, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', '',
+  '1\n2', '22B58SP83101ASX00\n-', 'Connector Housing\nSticker A3', '', '2\n1', '', 'Pcs\nLbr',
+  'Catatan 1\nCatatan 2\nhttps://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/view',
+  ''
+];
+const parsedKetAligned = sandbox.parseRowIntoMaterialItems(rowKetPlusPhotoUrl, schema21);
+assert.strictEqual(parsedKetAligned.length, 2);
+assert.strictEqual(parsedKetAligned[0].keterangan, 'Catatan 1', 'Item 1 must retain Catatan 1');
+assert.strictEqual(parsedKetAligned[1].keterangan, 'Catatan 2', 'Item 2 must retain Catatan 2 even with appended photo URL');
+console.log('✓ Test 13 Passed: Per-item KETERANGAN notes stay aligned when photo URL lines are appended');
+
+// 14. Test COL_KERETA values across multiple items collapse and unpack cleanly
+const multiRowsKereta = [
+  ['', new Date(2026, 10, 6), '604', 10, 'REKA', 'GEN', 'PPO', 'XI', 2026, '612', 'STTP', '', 1, '22B58SP83101ASX00', 'Connector Housing', 'TS 1', 2, '', 'Pcs', '', ''],
+  ['', new Date(2026, 10, 6), '604', 10, 'REKA', 'GEN', 'PPO', 'XI', 2026, '612', 'STTP', '', 2, '', 'Sticker A3 Glossy', 'TS 2', 1, '', 'Lbr', '', ''],
+  ['', new Date(2026, 10, 6), '604', 10, 'REKA', 'GEN', 'PPO', 'XI', 2026, '612', 'STTP', '', 3, '22D17KU00015GCX00', 'Skun Fork', '', 10, '', 'Pcs', '', '']
+];
+const collapsedKeretaStats = sandbox.collapseAndStandardizeSttpRowsInMemory_(multiRowsKereta, schema21);
+assert.strictEqual(collapsedKeretaStats.collapsedRows.length, 1);
+const collapsedKeretaRow = collapsedKeretaStats.collapsedRows[0];
+assert.strictEqual(collapsedKeretaRow[schema21.COL_KERETA - 1], 'TS 1\nTS 2\n-', 'KERETA must collapse across items with dash placeholder for empty');
+const splitKeretaRes = sandbox.splitMultilineSttpRowsInMemory_([collapsedKeretaRow], schema21);
+assert.strictEqual(splitKeretaRes.expandedRows.length, 3);
+assert.strictEqual(splitKeretaRes.expandedRows[0][schema21.COL_KERETA - 1], 'TS 1');
+assert.strictEqual(splitKeretaRes.expandedRows[1][schema21.COL_KERETA - 1], 'TS 2');
+assert.strictEqual(splitKeretaRes.expandedRows[2][schema21.COL_KERETA - 1], '');
+console.log('✓ Test 14 Passed: COL_KERETA values preserve per-item trainsets across collapse and split');
+
+// 15. Test buildSttpPrintPayloadFromRows_ disambiguates duplicate NO URUT TAHUN = 001 across 2026 and 2027
+const multiYearRows = [
+  [1, new Date(2026, 0, 5), '001', 1, 'REKA', 'GEN', 'PPO', 'I', 2026, 'All', 'STTP', '', 1, '', 'Barang Tahun 2026', '', 2, 2, 'Pcs', '', ''],
+  [2, new Date(2027, 0, 4), '001', 1, 'REKA', 'GEN', 'PPO', 'I', 2027, 'All', 'STTP', '', 1, '', 'Barang Tahun 2027', '', 5, 5, 'Set', '', '']
+];
+const payload2026 = sandbox.buildSttpPrintPayloadFromRows_(multiYearRows, schema21, '001', 2026);
+assert.ok(payload2026, 'Payload for 2026 should resolve');
+assert.strictEqual(payload2026.materialList.length, 1, 'Should not merge 2026 and 2027 items');
+assert.strictEqual(payload2026.materialList[0].deskripsiSpesifikasi, 'Barang Tahun 2026');
+assert.strictEqual(payload2026.data.header.noSttpp, '001.01/REKA/STTP/PPO/I/2026');
+
+const payloadLatestDefault = sandbox.buildSttpPrintPayloadFromRows_(multiYearRows, schema21, '001');
+assert.ok(payloadLatestDefault, 'Payload without preferredYear should resolve to latest year');
+assert.strictEqual(payloadLatestDefault.materialList.length, 1);
+assert.strictEqual(payloadLatestDefault.materialList[0].deskripsiSpesifikasi, 'Barang Tahun 2027');
+assert.strictEqual(payloadLatestDefault.data.header.noSttpp, '001.01/REKA/STTP/PPO/I/2027');
+console.log('✓ Test 15 Passed: buildSttpPrintPayloadFromRows_ separates duplicate NO URUT TAHUN across years');
+
+// 16. Test doGet(e) blocks missing or mismatched ?k= token and allows valid ?k= token
+const deniedMissing = sandbox.doGet({ parameter: {} });
+assert.ok(deniedMissing.getContent().includes('Link Kamera Tidak Valid'), 'doGet without ?k= must return denied page');
+const deniedWrong = sandbox.doGet({ parameter: { k: 'wrongtoken' } });
+assert.ok(deniedWrong.getContent().includes('Link Kamera Tidak Valid'), 'doGet with wrong ?k= must return denied page');
+const allowedValid = sandbox.doGet({ parameter: { k: 'testtoken1234567890' } });
+assert.strictEqual(allowedValid.getContent(), 'TEMPLATE:MobileUpload', 'doGet with valid ?k= must render MobileUpload');
+console.log('✓ Test 16 Passed: doGet(e) enforces valid ?k= token and blocks missing/invalid tokens');
+
+// 17. Test getWriteColsWithoutFoto_ and collapseSttpGroupRangeAndShiftTrailingRow_ exclude COL_FOTO (Col U) from sheet writes
+assert.strictEqual(sandbox.getWriteColsWithoutFoto_(schema21), 20, '21-col schema with trailing COL_FOTO must write only 20 columns (Col A..T)');
+const collapseWriteCalls = [];
+const sheetGridRows = {
+  5: [1, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Satu', '', 2, 2, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow5PhotoId/view'],
+  6: [2, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Barang Dua', '', 3, 3, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow6PhotoId/view'],
+  7: [3, new Date(2026, 10, 6), '701', 12, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Baru', '', 1, 1, 'Set', '', '']
+};
+const mockCollapseSheet = {
+  getLastRow: () => 7,
+  getRange: (startRow, startCol, numRows, numCols) => ({
+    getValues: () => {
+      const out = [];
+      for (let rr = 0; rr < numRows; rr++) {
+        out.push((sheetGridRows[startRow + rr] || []).slice(startCol - 1, startCol - 1 + numCols));
+      }
+      return out;
+    },
+    setValues: (matrix) => {
+      collapseWriteCalls.push({ startRow, startCol, numRows, numCols, matrix });
+      for (let rr = 0; rr < matrix.length; rr++) {
+        const target = sheetGridRows[startRow + rr];
+        for (let cc = 0; cc < matrix[rr].length; cc++) {
+          target[startCol - 1 + cc] = matrix[rr][cc];
+        }
+      }
+    },
+    setWrap: () => ({ setVerticalAlignment: () => {} })
+  }),
+  autoResizeRows: () => {},
+  setActiveRange: () => {}
+};
+const collapsedRes = sandbox.collapseSttpGroupRangeAndShiftTrailingRow_(
+  mockCollapseSheet,
+  5,
+  6,
+  7,
+  sheetGridRows[7].slice(),
+  schema21,
+  14
+);
+assert.strictEqual(collapsedRes, true);
+assert.strictEqual(collapseWriteCalls.length, 1);
+assert.strictEqual(collapseWriteCalls[0].numCols, 20, 'Collapse batch write must stop at column 20 and never touch COL_FOTO (col 21)');
+assert.strictEqual(sheetGridRows[5][20], 'https://drive.google.com/file/d/1KeepRow5PhotoId/view', 'Row 5 Col U photo must remain untouched');
+assert.strictEqual(sheetGridRows[6][20], 'https://drive.google.com/file/d/1KeepRow6PhotoId/view', 'Row 6 Col U photo must not be cleared or merged');
+assert.strictEqual(sheetGridRows[5][schema21.COL_DESKRIPSI - 1], 'Barang Satu\nBarang Dua', 'Items still collapse into multiline row 5');
+console.log('✓ Test 17 Passed: collapseSttpGroupRangeAndShiftTrailingRow_ excludes COL_FOTO (Col U) from sheet writes');
+
+// 18. Test generateSampleSttpData creates realistic test documents with completely blank COL_FOTO
+const sampleGrid = {};
+let sampleLastRow = 3;
+const mockSampleSheet = {
+  getLastRow: () => sampleLastRow,
+  getMaxColumns: () => 21,
+  getRange: (startRow, startCol, numRows, numCols) => ({
+    getValues: () => {
+      const out = [];
+      for (let rr = 0; rr < numRows; rr++) {
+        const rowData = sampleGrid[startRow + rr] || new Array(numCols).fill('');
+        out.push(rowData.slice(startCol - 1, startCol - 1 + numCols));
+      }
+      return out;
+    },
+    setValues: (matrix) => {
+      for (let rr = 0; rr < matrix.length; rr++) {
+        const targetRow = startRow + rr;
+        if (!sampleGrid[targetRow]) {
+          sampleGrid[targetRow] = new Array(21).fill('');
+        }
+        for (let cc = 0; cc < matrix[rr].length; cc++) {
+          sampleGrid[targetRow][startCol - 1 + cc] = matrix[rr][cc];
+        }
+        if (targetRow > sampleLastRow) sampleLastRow = targetRow;
+      }
+    },
+    setNumberFormat: () => {},
+    setVerticalAlignment: () => {},
+    setHorizontalAlignment: () => {},
+    setWrap: () => {},
+    setFontFamily: () => {},
+    setFontSize: () => {},
+    setBorder: () => {}
+  }),
+  autoResizeRows: () => {},
+  setActiveRange: () => {}
+};
+
+const sampleResult = sandbox.generateSampleSttpData(5, mockSampleSheet);
+assert.strictEqual(sampleResult.success, true, 'generateSampleSttpData must return success: true');
+assert.strictEqual(sampleResult.docsCreated, 5, 'Must generate exactly 5 documents');
+assert.ok(sampleResult.rowsAdded >= 5, 'Rows added should be at least 5 (since some docs are multi-row)');
+
+// Verify that EVERY generated row has COL_FOTO (Col 21) completely blank
+for (let r = sampleResult.startRow; r <= sampleResult.endRow; r++) {
+  const rowVals = sampleGrid[r];
+  assert.ok(rowVals, `Row ${r} must exist in grid`);
+  assert.strictEqual(rowVals[schema21.COL_FOTO - 1], '', `Row ${r} COL_FOTO must be empty string`);
+}
+
+// Verify that generated rows can be cleanly collapsed in memory without errors
+const allSampleRows = [];
+for (let r = sampleResult.startRow; r <= sampleResult.endRow; r++) {
+  allSampleRows.push(sampleGrid[r]);
+}
+const collapsedSample = sandbox.collapseAndStandardizeSttpRowsInMemory_(allSampleRows, schema21);
+assert.strictEqual(collapsedSample.collapsedRows.length, 5, 'Collapsing all sample rows must result in exactly 5 STTPP rows');
+for (const cRow of collapsedSample.collapsedRows) {
+  assert.strictEqual(cRow[schema21.COL_FOTO - 1], '', 'Collapsed rows must retain blank COL_FOTO');
+}
+
+// Verify that print payload can be built for the generated docs
+const firstNoTahun = sampleResult.firstNoTahun;
+const printSamplePayload = sandbox.buildSttpPrintPayloadFromRows_(allSampleRows, schema21, firstNoTahun);
+assert.ok(printSamplePayload, 'Print payload must build successfully from sample data');
+assert.ok(printSamplePayload.materialList.length > 0, 'Material list must not be empty');
+console.log('✓ Test 18 Passed: generateSampleSttpData creates realistic test data and leaves COL_FOTO completely blank');
+
+
 
 
 

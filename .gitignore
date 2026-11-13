@@ -9,6 +9,7 @@ appsscript.json.bak
 # Scratch scripts & temporary test artifacts
 scratch/
 test-results/
+.playwright-mcp/
 *.log
 npm-debug.log*
 

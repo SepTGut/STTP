@@ -476,6 +476,7 @@ function extractInlineKodeAndDeskripsi(rawLine) {
 function parseRowIntoMaterialItems(rowArray, schema) {
   var rawKodeCell = schema.COL_KODE ? String(rowArray[schema.COL_KODE - 1] || "").trim() : "";
   var rawDescCell = String(rowArray[schema.COL_DESKRIPSI - 1] || "");
+  var rawKeretaCell = schema.COL_KERETA ? String(rowArray[schema.COL_KERETA - 1] || "").trim() : "";
   var rawQtyCell = rowArray[schema.COL_QTY - 1];
   var rawTotalCell = rowArray[schema.COL_TOTAL - 1];
   var rawSatuanCell = rowArray[schema.COL_SATUAN - 1];
@@ -501,6 +502,18 @@ function parseRowIntoMaterialItems(rowArray, schema) {
   var hasAnyKode = rawKodeLines.some(function (s) { return s !== ""; });
   var kodeLines = hasAnyKode ? rawKodeLines : [];
 
+  var itemCount = Math.max(descLines.length, kodeLines.length);
+  if (itemCount === 0) return [];
+
+  var rawKeretaLines = rawKeretaCell
+    ? rawKeretaCell.split(/\r?\n/).map(function (s) {
+        var t = s.trim();
+        return (t === "-" || t === "—") ? "" : t;
+      })
+    : [];
+  var hasAnyKereta = rawKeretaLines.some(function (s) { return s !== ""; });
+  var keretaLines = hasAnyKereta ? rawKeretaLines : [];
+
   var qtyLines = (rawQtyCell !== null && rawQtyCell !== undefined && String(rawQtyCell).trim() !== "")
     ? String(rawQtyCell).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; })
     : [];
@@ -509,19 +522,21 @@ function parseRowIntoMaterialItems(rowArray, schema) {
     ? String(rawSatuanCell).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; })
     : [];
 
-  var rawKetLines = rawKetCell
-    ? rawKetCell.split(/\r?\n/).map(function (s) {
-        var t = s.trim();
-        if (t === "-" || t === "—") return "";
-        if (typeof isPhotoUrlLine_ === "function" && isPhotoUrlLine_(t)) return "";
-        return t;
-      })
-    : [];
+  var splitKet = rawKetCell ? rawKetCell.split(/\r?\n/).map(function (s) { return s.trim(); }) : [];
+  while (splitKet.length > 0 && splitKet[splitKet.length - 1] === "") {
+    splitKet.pop();
+  }
+  var nonUrlKet = splitKet.filter(function (t) {
+    return !(typeof isPhotoUrlLine_ === "function" && isPhotoUrlLine_(t));
+  });
+  var effectiveKetSource = (nonUrlKet.length === itemCount || splitKet.length !== itemCount) ? nonUrlKet : splitKet;
+  var rawKetLines = effectiveKetSource.map(function (t) {
+    if (t === "-" || t === "—") return "";
+    if (typeof isPhotoUrlLine_ === "function" && isPhotoUrlLine_(t)) return "";
+    return t;
+  });
   var hasAnyKet = rawKetLines.some(function (s) { return s !== ""; });
   var ketLines = hasAnyKet ? rawKetLines : [];
-
-  var itemCount = Math.max(descLines.length, kodeLines.length);
-  if (itemCount === 0) return [];
 
   var items = [];
   for (var i = 0; i < itemCount; i++) {
@@ -531,6 +546,15 @@ function parseRowIntoMaterialItems(rowArray, schema) {
 
     var finalKode = explicitKode || parsed.kode;
     var finalDesc = explicitKode ? lineDesc : parsed.deskripsi;
+
+    var finalKereta = "";
+    if (keretaLines.length === itemCount) {
+      finalKereta = keretaLines[i];
+    } else if (keretaLines.length === 1) {
+      finalKereta = keretaLines[0];
+    } else if (i < keretaLines.length) {
+      finalKereta = keretaLines[i];
+    }
 
     var finalQty = "";
     if (i < qtyLines.length) {
@@ -556,6 +580,7 @@ function parseRowIntoMaterialItems(rowArray, schema) {
     items.push({
       kode: finalKode,
       deskripsiSpesifikasi: finalDesc,
+      kereta: finalKereta,
       qty: finalQty,
       satuan: finalSatuan,
       keterangan: finalKet
@@ -570,24 +595,23 @@ function parseRowIntoMaterialItems(rowArray, schema) {
  * multiline (\n) spreadsheet row where:
  * - Header columns (NO, TANGGAL, NO URUT TAHUN..PIC) remain single-line values
  * - Item columns (ITEM, KODE MATERIAL, DESKRIPSI BARANG, QTY, SATUAN, KETERANGAN) join line-by-line with \n
- * - Photo column (COL_FOTO, Col U) receives merged photo URLs separated by \n
+ * - Photo column (COL_FOTO, Col U) is left untouched by batch spreadsheet writes
  */
-function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, mergedPhotoRefs) {
+function getWriteColsWithoutFoto_(schema) {
+  if (!schema || !schema.TOTAL_COLS) return 0;
+  if (schema.COL_FOTO && schema.COL_FOTO === schema.TOTAL_COLS && schema.TOTAL_COLS > 1) {
+    return schema.TOTAL_COLS - 1;
+  }
+  return schema.TOTAL_COLS;
+}
+
+function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
   var packed = new Array(schema.TOTAL_COLS);
   for (var c = 0; c < schema.TOTAL_COLS; c++) {
     packed[c] = (anchorRowData && anchorRowData[c] !== undefined && anchorRowData[c] !== null) ? anchorRowData[c] : "";
   }
 
   packed[schema.COL_NO - 1] = rowNum - STTP_START_ROW + 1;
-
-  if (schema.COL_FOTO) {
-    if (Array.isArray(mergedPhotoRefs)) {
-      packed[schema.COL_FOTO - 1] = mergedPhotoRefs.join("\n");
-    } else if (typeof extractPhotoRefsFromRow_ === "function") {
-      var extractedRefs = extractPhotoRefsFromRow_(anchorRowData, schema);
-      packed[schema.COL_FOTO - 1] = extractedRefs.join("\n");
-    }
-  }
 
   if (!items || items.length === 0) {
     return packed;
@@ -596,10 +620,12 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, me
   var itemNums = [];
   var kodes = [];
   var descs = [];
+  var keretas = [];
   var qtys = [];
   var satuans = [];
   var kets = [];
   var hasAnyKode = false;
+  var hasAnyKereta = false;
   var hasAnyKet = false;
 
   for (var i = 0; i < items.length; i++) {
@@ -612,6 +638,14 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, me
     kodes.push(k);
 
     descs.push(String(itm.deskripsiSpesifikasi || itm.nama || "").trim());
+
+    var kr = (itm.kereta !== undefined && itm.kereta !== null)
+      ? String(itm.kereta).trim()
+      : (schema.COL_KERETA && anchorRowData ? String(anchorRowData[schema.COL_KERETA - 1] || "").trim() : "");
+    if (kr === "-" || kr === "—") kr = "";
+    if (kr !== "") hasAnyKereta = true;
+    keretas.push(kr);
+
     qtys.push(itm.qty !== undefined && itm.qty !== null && String(itm.qty).trim() !== "" ? String(itm.qty).trim() : "1");
     satuans.push(String(itm.satuan || "Pcs").trim() || "Pcs");
 
@@ -640,6 +674,26 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, me
   }
 
   packed[schema.COL_DESKRIPSI - 1] = descs.join("\n");
+
+  if (schema.COL_KERETA) {
+    if (!hasAnyKereta) {
+      packed[schema.COL_KERETA - 1] = "";
+    } else {
+      var uniqueNonEmptyKr = [];
+      for (var uk = 0; uk < keretas.length; uk++) {
+        if (keretas[uk] && uniqueNonEmptyKr.indexOf(keretas[uk]) === -1) {
+          uniqueNonEmptyKr.push(keretas[uk]);
+        }
+      }
+      var allSameKr = (uniqueNonEmptyKr.length === 1) && keretas.every(function (val) { return val === uniqueNonEmptyKr[0]; });
+      if (items.length === 1 || allSameKr) {
+        packed[schema.COL_KERETA - 1] = uniqueNonEmptyKr[0];
+      } else {
+        packed[schema.COL_KERETA - 1] = keretas.map(function (val) { return val || "-"; }).join("\n");
+      }
+    }
+  }
+
   packed[schema.COL_QTY - 1] = items.length === 1 ? (parseFloat(qtys[0]) || qtys[0]) : qtys.join("\n");
 
   // Sum all numeric quantities for TOTAL column (Jumlah Total Dokumen)
@@ -781,13 +835,18 @@ function computeNextSttpNumbersFromPrev_(prevNoTahunInt, prevNoBulanInt, prevMon
  * Scans the bottom of STTP 2026 to compute the next NO URUT TAHUN and NO URUT BULAN
  * (automatically resetting NO URUT TAHUN to 1 on a new year and NO URUT BULAN to 1 on a new month/year).
  */
-function getNextSttpSequenceInfo(targetDate) {
+function getNextSttpSequenceInfo(targetDate, optSheet) {
   var date = isValidDateObj(targetDate) ? targetDate : new Date();
   var targetMonthRoman = ROMAN_MONTHS[date.getMonth()];
   var targetYear = date.getFullYear();
 
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = getSttpSheet(ss);
+  var ss = null;
+  try {
+    if (typeof SpreadsheetApp !== "undefined") {
+      ss = SpreadsheetApp.getActiveSpreadsheet();
+    }
+  } catch (e) { }
+  var sheet = optSheet || (ss ? getSttpSheet(ss) : null);
   var settings = (typeof getMasterSettings === 'function') ? getMasterSettings() : {};
   var defaultTahun = parseInt(settings.startNoTahun, 10) || 1;
   var defaultBulan = parseInt(settings.startNoBulan, 10) || 1;
@@ -943,15 +1002,15 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
   if (!sheet || groupEndRow <= groupStartRow) return false;
   if (!schema) schema = getSttpColumnSchema(sheet);
 
+  var writeCols = getWriteColsWithoutFoto_(schema);
   var maxAffectedRow = (trailingRow && trailingRow > groupEndRow) ? trailingRow : groupEndRow;
   var totalReadRows = maxAffectedRow - groupStartRow + 1;
-  var sliceRange = sheet.getRange(groupStartRow, 1, totalReadRows, schema.TOTAL_COLS);
-  var sliceValues = sliceRange.getValues();
+  var readRange = sheet.getRange(groupStartRow, 1, totalReadRows, schema.TOTAL_COLS);
+  var sliceValues = readRange.getValues();
 
   var groupRowCount = groupEndRow - groupStartRow + 1;
   var anchorRowData = sliceValues[0];
   var combinedItems = [];
-  var groupRowsSlice = sliceValues.slice(0, groupRowCount);
 
   for (var i = 0; i < groupRowCount; i++) {
     var rowItems = parseRowIntoMaterialItems(sliceValues[i], schema);
@@ -962,30 +1021,43 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 
   if (combinedItems.length === 0) return false;
 
-  var mergedPhotoRefs = (typeof mergePhotoRefsFromRows_ === "function")
-    ? mergePhotoRefsFromRows_(groupRowsSlice, schema)
-    : [];
+  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema).slice(0, writeCols);
 
-  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema, mergedPhotoRefs);
+  // If collapsing an expanded group in the middle of the sheet (with rows below it), physically delete
+  // the extra expanded rows so no blank gap rows remain and Col A stays sequential.
+  var lastRowInSheet = sheet.getLastRow ? sheet.getLastRow() : groupEndRow;
+  if (!trailingRowData && lastRowInSheet > groupEndRow && typeof sheet.deleteRows === "function") {
+    var anchorRange = sheet.getRange(groupStartRow, 1, 1, writeCols);
+    anchorRange.setValues([packedRow]);
+    anchorRange.setWrap(true).setVerticalAlignment("middle");
+    sheet.deleteRows(groupStartRow + 1, groupRowCount - 1);
+    try {
+      sheet.autoResizeRows(groupStartRow, 1);
+    } catch (e) { }
+    repairColASequentialNumbers(sheet, schema);
+    return true;
+  }
+
   var outMatrix = [];
   outMatrix.push(packedRow);
 
   var shiftedTrailingRowNum = null;
   if (trailingRowData) {
     shiftedTrailingRowNum = groupStartRow + 1;
-    var shiftedCopy = trailingRowData.slice();
+    var shiftedCopy = trailingRowData.slice(0, writeCols);
     shiftedCopy[schema.COL_NO - 1] = shiftedTrailingRowNum - STTP_START_ROW + 1;
     outMatrix.push(shiftedCopy);
   }
 
   while (outMatrix.length < totalReadRows) {
-    var emptyRow = new Array(schema.TOTAL_COLS);
+    var emptyRow = new Array(writeCols);
     clearSttpRowInMemory(emptyRow);
     outMatrix.push(emptyRow);
   }
 
-  sliceRange.setValues(outMatrix);
-  sheet.getRange(groupStartRow, 1, 1, schema.TOTAL_COLS).setWrap(true).setVerticalAlignment("middle");
+  var writeRange = sheet.getRange(groupStartRow, 1, totalReadRows, writeCols);
+  writeRange.setValues(outMatrix);
+  sheet.getRange(groupStartRow, 1, 1, writeCols).setWrap(true).setVerticalAlignment("middle");
   try {
     sheet.autoResizeRows(groupStartRow, 1);
   } catch (e) { }
@@ -1178,6 +1250,7 @@ function repairColASequentialNumbers(sheet, optSchema) {
     if (lastRow < STTP_START_ROW) return;
 
     var schema = optSchema || getSttpColumnSchema(sheet);
+    var colNo = (schema && schema.COL_NO) ? schema.COL_NO : 1;
     var numRows = lastRow - STTP_START_ROW + 1;
     var data = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS).getValues();
     var colAOut = new Array(numRows);
@@ -1186,23 +1259,23 @@ function repairColASequentialNumbers(sheet, optSchema) {
 
     for (var i = 0; i < numRows; i++) {
       var r = data[i];
-      var curA = r[0];
+      var curNo = r[colNo - 1];
       var hasRowContent = false;
-      for (var c = 1; c < schema.TOTAL_COLS; c++) {
-        if (r[c] !== "" && r[c] !== null && r[c] !== undefined) {
+      for (var c = 0; c < schema.TOTAL_COLS; c++) {
+        if (c !== (colNo - 1) && r[c] !== "" && r[c] !== null && r[c] !== undefined) {
           hasRowContent = true;
           break;
         }
       }
-      var expectedA = hasRowContent ? (++seq) : "";
-      colAOut[i] = [expectedA];
-      if (curA !== expectedA) {
+      var expectedNo = hasRowContent ? (++seq) : "";
+      colAOut[i] = [expectedNo];
+      if (curNo !== expectedNo) {
         needsUpdate = true;
       }
     }
 
     if (needsUpdate) {
-      var colARange = sheet.getRange(STTP_START_ROW, 1, numRows, 1);
+      var colARange = sheet.getRange(STTP_START_ROW, colNo, numRows, 1);
       colARange.setValues(colAOut);
       colARange.setNumberFormat("0");
     }
@@ -1223,12 +1296,39 @@ function repairRow3ColumnNumbers(sheet, optSchema) {
     if (!sheet) return;
 
     var schema = optSchema || getSttpColumnSchema(sheet);
+    var maxCols = sheet.getMaxColumns ? Math.max(sheet.getMaxColumns(), schema.TOTAL_COLS) : schema.TOTAL_COLS;
     var colNums = [];
     for (var c = 1; c <= schema.TOTAL_COLS; c++) colNums.push(c);
-    sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
 
-    var maxCols = sheet.getMaxColumns();
-    if (maxCols > schema.TOTAL_COLS) {
+    var needsRow3Write = true;
+    var needsTrailingClear = maxCols > schema.TOTAL_COLS;
+    try {
+      var existingRow3 = sheet.getRange(3, 1, 1, maxCols).getValues();
+      if (existingRow3 && existingRow3[0] && existingRow3[0].length >= schema.TOTAL_COLS) {
+        var r3 = existingRow3[0];
+        needsRow3Write = false;
+        for (var i = 0; i < schema.TOTAL_COLS; i++) {
+          if (Number(r3[i]) !== (i + 1) || r3[i] === "" || r3[i] === null) {
+            needsRow3Write = true;
+            break;
+          }
+        }
+        if (maxCols > schema.TOTAL_COLS) {
+          needsTrailingClear = false;
+          for (var t = schema.TOTAL_COLS; t < r3.length; t++) {
+            if (r3[t] !== "" && r3[t] !== null && r3[t] !== undefined) {
+              needsTrailingClear = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch (e) { }
+
+    if (needsRow3Write) {
+      sheet.getRange(3, 1, 1, schema.TOTAL_COLS).setValues([colNums]);
+    }
+    if (needsTrailingClear && maxCols > schema.TOTAL_COLS) {
       sheet.getRange(3, schema.TOTAL_COLS + 1, 1, maxCols - schema.TOTAL_COLS).clearContent();
     }
   } catch (e) { }
@@ -1248,6 +1348,7 @@ function onEdit(e) {
   }
 
   var schema = getSttpColumnSchema(sheet);
+  var writeCols = getWriteColsWithoutFoto_(schema);
   var startRow = e.range.getRow();
   var numRows = e.range.getNumRows();
   var startCol = e.range.getColumn();
@@ -1260,14 +1361,14 @@ function onEdit(e) {
 
   // 1. MULTI-ROW BULK DELETE / EDIT HANDLER
   if (effectiveRowCount > 1) {
-    var range = sheet.getRange(effectiveStartRow, 1, effectiveRowCount, schema.TOTAL_COLS);
+    var range = sheet.getRange(effectiveStartRow, 1, effectiveRowCount, writeCols);
     var allRows = range.getValues();
     var allFormulas = range.getFormulas();
     var hasModifications = false;
 
     for (var i = 0; i < effectiveRowCount; i++) {
       var rowData = allRows[i];
-      for (var fc = 1; fc < schema.TOTAL_COLS; fc++) {
+      for (var fc = 1; fc < writeCols; fc++) {
         if (allFormulas[i][fc]) rowData[fc] = allFormulas[i][fc];
       }
       var kode = schema.COL_KODE ? String(rowData[schema.COL_KODE - 1] || "").trim() : "";
@@ -1290,20 +1391,25 @@ function onEdit(e) {
   var cellVal = (e.value !== undefined) ? e.value : e.range.getValue();
   var cellStr = (cellVal !== null && cellVal !== undefined) ? String(cellVal).trim() : "";
 
-  var rowRange = sheet.getRange(row, 1, 1, schema.TOTAL_COLS);
+  var rowRange = sheet.getRange(row, 1, 1, writeCols);
   var rowData = rowRange.getValues()[0];
   var rowFormulas = rowRange.getFormulas()[0];
-  for (var fIdx = 1; fIdx < schema.TOTAL_COLS; fIdx++) {
+  for (var fIdx = 1; fIdx < writeCols; fIdx++) {
     if (rowFormulas[fIdx]) rowData[fIdx] = rowFormulas[fIdx];
   }
 
   var modified = false;
   var currentKode = schema.COL_KODE ? String(rowData[schema.COL_KODE - 1] || "").trim() : "";
   var currentDesc = String(rowData[schema.COL_DESKRIPSI - 1] || "").trim();
+  var isMultilineRow = currentDesc.indexOf("\n") !== -1;
 
-  // Instant row clear when primary fields are deleted
-  if (cellStr === "") {
-    if (col === schema.COL_ITEM || col === schema.COL_KODE || col === schema.COL_NO_TAHUN || (col === schema.COL_DESKRIPSI && currentKode === "")) {
+  // Instant row clear when primary fields are deleted on an empty/single-item row (COL_FOTO is outside writeCols)
+  if (cellStr === "" && !isMultilineRow) {
+    var shouldClearRow =
+      ((col === schema.COL_ITEM || col === schema.COL_NO_TAHUN) && currentDesc === "" && currentKode === "") ||
+      (col === schema.COL_KODE && currentDesc === "") ||
+      (col === schema.COL_DESKRIPSI && currentKode === "");
+    if (shouldClearRow) {
       clearSttpRowInMemory(rowData);
       rowRange.setValues([rowData]);
       return;
@@ -1565,30 +1671,37 @@ function printSttpM() {
     return;
   }
 
-  // 1. Determine active cursor row's NO URUT TAHUN
+  var numDataRows = lastRow - STTP_START_ROW + 1;
+  var allRows = sheet.getRange(STTP_START_ROW, 1, numDataRows, schema.TOTAL_COLS).getValues();
+
+  // 1. Determine active cursor row's NO URUT TAHUN and year
   var activeRow = sheet.getActiveCell() ? sheet.getActiveCell().getRow() : STTP_START_ROW;
   var selectedNoTahun = "";
+  var preferredYear = 0;
   if (activeRow >= STTP_START_ROW && activeRow <= lastRow) {
-    selectedNoTahun = String(sheet.getRange(activeRow, schema.COL_NO_TAHUN).getValue() || "").trim();
-    if (!selectedNoTahun) {
+    var activeRowArr = allRows[activeRow - STTP_START_ROW];
+    selectedNoTahun = activeRowArr ? String(activeRowArr[schema.COL_NO_TAHUN - 1] || "").trim() : "";
+    if (selectedNoTahun) {
+      preferredYear = resolveRowYear_(activeRowArr, schema, 0);
+    } else {
       var prevActive = getPreviousActiveSttpRow(sheet, activeRow + 1, schema);
       if (prevActive && prevActive.noUrutTahun) {
         selectedNoTahun = prevActive.noUrutTahun;
+        preferredYear = resolveRowYear_(prevActive.anchorData, schema, 0);
       }
     }
   }
 
   // 2. Determine latest non-empty NO URUT TAHUN in the sheet
   var latestNoTahun = "";
-  var numDataRows = lastRow - STTP_START_ROW + 1;
-  var allRows = sheet.getRange(STTP_START_ROW, 1, numDataRows, schema.TOTAL_COLS).getValues();
-
+  var latestYear = 0;
   for (var r = allRows.length - 1; r >= 0; r--) {
     var rNoT = String(allRows[r][schema.COL_NO_TAHUN - 1] || "").trim();
     var rDesc = String(allRows[r][schema.COL_DESKRIPSI - 1] || "").trim();
     var rKode = schema.COL_KODE ? String(allRows[r][schema.COL_KODE - 1] || "").trim() : "";
     if (rNoT && (rDesc || rKode)) {
       latestNoTahun = rNoT;
+      latestYear = resolveRowYear_(allRows[r], schema, 0);
       break;
     }
   }
@@ -1610,19 +1723,10 @@ function printSttpM() {
     return;
   }
 
-  var payload = buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery);
+  var payload = buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear || latestYear);
   if (!payload || payload.materialList.length === 0) {
     ui.alert('Tidak ditemukan item barang untuk STTPP: "' + targetQuery + '".');
     return;
-  }
-
-  // Trigger 2: Automatically collapse the printed STTPP into 1 multiline row if it spanned multiple rows
-  if (payload.matchedSheetRows && payload.matchedSheetRows.length > 1) {
-    var firstMatchedRow = payload.matchedSheetRows[0];
-    var lastMatchedRow = payload.matchedSheetRows[payload.matchedSheetRows.length - 1];
-    if (lastMatchedRow - firstMatchedRow + 1 === payload.matchedSheetRows.length) {
-      collapseSttpGroupRangeAndShiftTrailingRow_(sheet, firstMatchedRow, lastMatchedRow, null, null, schema, null);
-    }
   }
 
   openPrintView(payload.data);
@@ -1631,20 +1735,20 @@ function printSttpM() {
 /**
  * Collects all rows matching targetQuery (by No Urut Tahun like "598", "598.04", or full "598.04/REKA/STTP/PPO/XI/2026")
  * and constructs the PrintSTTPP template data payload.
+ * When multiple years share the same NO URUT TAHUN (e.g. 001 in 2026 and 2027), prefers `preferredYear` or the latest matching year.
  */
-function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
+function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear) {
   var qClean = String(targetQuery || "").trim().toLowerCase();
   // Extract leading number if user typed "598", "004", or "598.04/REKA/..."
   var leadMatch = qClean.match(/^0*(\d+)/);
   var targetInt = leadMatch ? parseInt(leadMatch[1], 10) : NaN;
 
-  var materialList = [];
-  var matchedSheetRows = [];
-  var matchedRowsData = [];
-  var headerMeta = null;
+  var matchedGroups = [];
+  var currentMatchedGroup = null;
   var lastKnownDate = null;
   var activeGroupNoTahun = "";
   var activeGroupMeta = null;
+  var activeGroupYear = 0;
   var activeGroupSttppCandidate = "";
   var activeGroupInt = NaN;
   var isActiveGroupMatch = false;
@@ -1658,6 +1762,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
     var rawNoTahun = String(row[schema.COL_NO_TAHUN - 1] || "").trim();
     if (rawNoTahun) {
       activeGroupNoTahun = rawNoTahun;
+      activeGroupYear = resolveRowYear_(row, schema, new Date().getFullYear());
       activeGroupMeta = {
         tanggalRaw: row[schema.COL_TANGGAL - 1] || lastKnownDate,
         noUrutTahun: rawNoTahun,
@@ -1666,7 +1771,7 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
         kodeType: row[schema.COL_TYPE - 1],
         unit: row[schema.COL_UNIT - 1],
         bulan: row[schema.COL_BULAN - 1],
-        tahun: row[schema.COL_TAHUN - 1],
+        tahun: row[schema.COL_TAHUN - 1] || activeGroupYear,
         proyek: row[schema.COL_PROYEK - 1],
         ket: schema.COL_KET ? row[schema.COL_KET - 1] : "STTP",
         pic: row[schema.COL_PIC - 1]
@@ -1678,26 +1783,56 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery) {
                            (!isNaN(targetInt) && !isNaN(activeGroupInt) && targetInt === activeGroupInt && qClean.indexOf("/") === -1) ||
                            (activeGroupSttppCandidate === qClean) ||
                            (qClean.length >= 4 && activeGroupSttppCandidate.indexOf(qClean) === 0);
+
+      if (isActiveGroupMatch) {
+        if (!currentMatchedGroup || currentMatchedGroup.noUrutTahun !== rawNoTahun || currentMatchedGroup.year !== activeGroupYear) {
+          currentMatchedGroup = {
+            noUrutTahun: rawNoTahun,
+            year: activeGroupYear,
+            headerMeta: activeGroupMeta,
+            materialList: [],
+            matchedSheetRows: [],
+            matchedRowsData: []
+          };
+          matchedGroups.push(currentMatchedGroup);
+        }
+      } else {
+        currentMatchedGroup = null;
+      }
     }
 
-    if (!activeGroupNoTahun || !isActiveGroupMatch) continue;
+    if (!activeGroupNoTahun || !isActiveGroupMatch || !currentMatchedGroup) continue;
 
-    if (!headerMeta) {
-      headerMeta = activeGroupMeta;
-    }
     var rowItems = parseRowIntoMaterialItems(row, schema);
     if (rowItems.length > 0) {
-      matchedSheetRows.push(STTP_START_ROW + i);
-      matchedRowsData.push(row);
+      currentMatchedGroup.matchedSheetRows.push(STTP_START_ROW + i);
+      currentMatchedGroup.matchedRowsData.push(row);
       for (var m = 0; m < rowItems.length; m++) {
-        materialList.push(rowItems[m]);
+        currentMatchedGroup.materialList.push(rowItems[m]);
       }
     }
   }
 
-  if (!headerMeta || materialList.length === 0) {
+  var validGroups = matchedGroups.filter(function (g) { return g.materialList.length > 0; });
+  if (validGroups.length === 0) {
     return null;
   }
+
+  var chosenGroup = validGroups[validGroups.length - 1];
+  var prefYrInt = parseInt(preferredYear, 10);
+  if (!isNaN(prefYrInt) && prefYrInt > 0) {
+    for (var gi = validGroups.length - 1; gi >= 0; gi--) {
+      if (validGroups[gi].year === prefYrInt) {
+        chosenGroup = validGroups[gi];
+        break;
+      }
+    }
+  }
+
+  var headerMeta = chosenGroup.headerMeta;
+  var materialList = chosenGroup.materialList;
+  var matchedSheetRows = chosenGroup.matchedSheetRows;
+  var matchedRowsData = chosenGroup.matchedRowsData;
 
   var noSttppStr = formatSttppNumber(headerMeta);
   var tanggalIndoStr = formatTanggalIndonesia(headerMeta.tanggalRaw, headerMeta.bulan, headerMeta.tahun);
@@ -1868,9 +2003,14 @@ function submitSttpForm(formData) {
   var seqInfo = getNextSttpSequenceInfo(now);
   var settings = (typeof getMasterSettings === 'function') ? getMasterSettings() : {};
 
-  var noTahunFormatted = String(formData.noUrutTahun || seqInfo.nextNoTahun).replace(/\D/g, "");
+  var customNoSttpp = String(formData.noSttpp || "").trim();
+  var customPrefixMatch = customNoSttpp.match(/^0*(\d+)\.0*(\d+)\//);
+  var rawTahunInput = customPrefixMatch ? customPrefixMatch[1] : String(formData.noUrutTahun || seqInfo.nextNoTahun);
+  var rawBulanInput = customPrefixMatch ? customPrefixMatch[2] : String(formData.noUrutBulan || seqInfo.nextNoBulan);
+
+  var noTahunFormatted = String(rawTahunInput).replace(/\D/g, "");
   noTahunFormatted = String(parseInt(noTahunFormatted || seqInfo.nextNoTahun, 10)).padStart(3, '0');
-  var noBulanInt = parseInt(formData.noUrutBulan || seqInfo.nextNoBulan, 10) || 1;
+  var noBulanInt = parseInt(rawBulanInput, 10) || 1;
   var kodePejabat = String(formData.kodePejabat || settings.pejabat || "REKA").trim();
   var kodeType = String(formData.kodeType || settings.kodeType || "GEN").trim();
   var unit = String(formData.unit || settings.unit || "PPO").trim();
@@ -1922,8 +2062,9 @@ function submitSttpForm(formData) {
   if (schema.COL_KET) anchorArr[schema.COL_KET - 1] = ket;
   anchorArr[schema.COL_PIC - 1] = pic;
 
-  var packedRow = packItemsIntoMultilineRowData_(anchorArr, materialList, targetStartRow, schema);
-  var writeRange = sheet.getRange(targetStartRow, 1, 1, schema.TOTAL_COLS);
+  var writeCols = getWriteColsWithoutFoto_(schema);
+  var packedRow = packItemsIntoMultilineRowData_(anchorArr, materialList, targetStartRow, schema).slice(0, writeCols);
+  var writeRange = sheet.getRange(targetStartRow, 1, 1, writeCols);
   writeRange.setValues([packedRow]);
   writeRange.setWrap(true).setVerticalAlignment("middle");
   try {

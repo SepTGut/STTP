@@ -304,11 +304,8 @@ function doGet(e) {
   var providedKey = sanitizePhotoToken_(params.k);
   var expectedKey = getOrCreatePhotoToken_();
 
-  // If user opens the deployed /exec URL directly without ?k=..., default to expectedKey;
-  // only block if an explicit ?k=... parameter was passed that no longer matches expectedKey.
-  if (!providedKey) {
-    providedKey = expectedKey;
-  } else if (providedKey !== expectedKey) {
+  // Require a valid ?k=... token matching expectedKey so resetting the camera link blocks old/stripped URLs
+  if (!providedKey || providedKey !== expectedKey) {
     var deniedHtml = '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>Link Kamera Tidak Valid</title>' +
