@@ -308,6 +308,76 @@ function resetPhotoUploadToken() {
   openMobileUploadQrDialog();
 }
 
+/**
+ * Resolves the NO URUT TAHUN and TAHUN of the currently active cursor row on the STTP sheet
+ * so the in-sheet photo upload dialog automatically pre-selects that STTPP document.
+ */
+function resolveActiveRowSttpForUpload_(sheet, schema) {
+  var result = { noUrutTahun: "", tahun: "" };
+  if (!sheet || !schema) return result;
+  try {
+    var lastRow = sheet.getLastRow();
+    if (lastRow < STTP_START_ROW) return result;
+    var activeCell = sheet.getActiveCell ? sheet.getActiveCell() : null;
+    var activeRow = activeCell ? activeCell.getRow() : 0;
+    if (activeRow < STTP_START_ROW || activeRow > lastRow) return result;
+
+    var rowVals = sheet.getRange(activeRow, 1, 1, schema.TOTAL_COLS).getValues()[0];
+    if (isHeaderOrColnumRow_(rowVals, schema)) return result;
+
+    var rawNoT = String(rowVals[schema.COL_NO_TAHUN - 1] || "").trim();
+    var yrVal = resolveRowYear_(rowVals, schema, new Date().getFullYear());
+    if (!rawNoT && typeof getPreviousActiveSttpRow === "function") {
+      var prev = getPreviousActiveSttpRow(sheet, activeRow + 1, schema);
+      if (prev && prev.noUrutTahun) {
+        rawNoT = prev.noUrutTahun;
+        if (prev.anchorData) {
+          yrVal = resolveRowYear_(prev.anchorData, schema, yrVal);
+        }
+      }
+    }
+    var mT = rawNoT.match(/^\d+$/);
+    if (mT) {
+      result.noUrutTahun = String(parseInt(mT[0], 10)).padStart(3, '0');
+      result.tahun = String(yrVal || "");
+    }
+  } catch (e) { }
+  return result;
+}
+
+/**
+ * Opens the STTPP Photo Upload dialog directly inside the Google Spreadsheet UI
+ * (same workflow as the phone Web App, pre-selecting the active row's STTPP).
+ */
+function openSheetPhotoUploadDialog() {
+  if (typeof verifyAppSignature !== 'function' || !verifyAppSignature()) {
+    SpreadsheetApp.getUi().alert("Integritas sistem gagal: Modul About.gs tidak ditemukan.");
+    return;
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = getSttpSheet(ss);
+  var activeTarget = { noUrutTahun: "", tahun: "" };
+  if (sheet) {
+    try {
+      var schema = ensureFotoColumnExists_(sheet);
+      activeTarget = resolveActiveRowSttpForUpload_(sheet, schema);
+    } catch (e) { }
+  }
+
+  var template = HtmlService.createTemplateFromFile('MobileUpload');
+  template.token = getOrCreatePhotoToken_();
+  template.initialNo = activeTarget.noUrutTahun || "";
+  template.initialTahun = activeTarget.tahun || "";
+
+  var htmlOutput = template.evaluate()
+    .setTitle('🖼️ Upload Foto Dokumentasi STTPP')
+    .setWidth(560)
+    .setHeight(720);
+
+  SpreadsheetApp.getUi().showModalDialog(htmlOutput, '🖼️ Upload / Tambah Foto Dokumentasi STTPP');
+}
+
 function openMobileUploadQrDialog() {
   if (typeof verifyAppSignature !== 'function' || !verifyAppSignature()) {
     SpreadsheetApp.getUi().alert("Integritas sistem gagal: Modul About.gs tidak ditemukan.");

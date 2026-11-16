@@ -486,6 +486,10 @@
         </button>
       </div>
 
+      <div id="dropPasteHint" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:11.5px;color:#475569;text-align:center;">
+        💡 Di PC / Spreadsheet: Anda juga bisa <b>Drag &amp; Drop</b> file gambar atau tekan <b>Ctrl+V</b> (Paste gambar dari WhatsApp / Screenshot).
+      </div>
+
       <div id="thumbGrid" class="thumb-grid"></div>
     </div>
   </div>
@@ -517,6 +521,35 @@
           document.getElementById('workerName').value = savedName;
         }
       } catch (e) { }
+
+      window.addEventListener('paste', function (e) {
+        var tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        var items = (e.clipboardData && e.clipboardData.items) ? e.clipboardData.items : [];
+        var pastedFiles = [];
+        for (var i = 0; i < items.length; i++) {
+          if (items[i].type && items[i].type.indexOf('image/') === 0) {
+            var blob = items[i].getAsFile();
+            if (blob) pastedFiles.push(blob);
+          }
+        }
+        if (pastedFiles.length > 0) {
+          e.preventDefault();
+          handleFilesSelected(pastedFiles);
+        }
+      });
+
+      window.addEventListener('dragover', function (e) {
+        e.preventDefault();
+      });
+
+      window.addEventListener('drop', function (e) {
+        e.preventDefault();
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleFilesSelected(e.dataTransfer.files);
+        }
+      });
+
       loadSttpList();
     }
 
@@ -571,12 +604,20 @@
 
           if (!selectedSttp && INITIAL_NO && allSttpItems.length > 0) {
             var targetInt = parseInt(INITIAL_NO, 10);
+            var matchedIdx = -1;
             for (var i = 0; i < allSttpItems.length; i++) {
               var itemInt = parseInt(allSttpItems[i].noUrutTahun, 10);
-              if (allSttpItems[i].noUrutTahun === INITIAL_NO || (!isNaN(targetInt) && itemInt === targetInt)) {
-                selectSttpItem(i);
-                break;
+              var noMatch = (allSttpItems[i].noUrutTahun === INITIAL_NO || (!isNaN(targetInt) && itemInt === targetInt));
+              if (noMatch) {
+                if (!INITIAL_TAHUN || String(allSttpItems[i].tahun) === String(INITIAL_TAHUN)) {
+                  matchedIdx = i;
+                  break;
+                }
+                if (matchedIdx === -1) matchedIdx = i;
               }
+            }
+            if (matchedIdx !== -1) {
+              selectSttpItem(matchedIdx);
             }
           } else if (!selectedSttp && allSttpItems.length > 0) {
             selectSttpItem(0);

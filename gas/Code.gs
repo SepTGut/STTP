@@ -51,6 +51,7 @@ function onOpen() {
     .addItem('📝 Buat / Input STTPP Baru (Form Dialog)', 'openSttpForm')
     .addItem('📄 Cetak Lembar STTPP Kosong (Blank Sheet)', 'printSttpBlank')
     .addSeparator()
+    .addItem('🖼️ Upload / Tambah Foto Dokumentasi (di Sheet)', 'openSheetPhotoUploadDialog')
     .addItem('📱 Link / QR Kamera HP Pekerja', 'openMobileUploadQrDialog')
     .addItem('🔁 Reset Link Kamera', 'resetPhotoUploadToken')
     .addSeparator()

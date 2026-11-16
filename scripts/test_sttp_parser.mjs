@@ -767,6 +767,83 @@ assert.strictEqual(simBlankItem.rows[12][20], '', 'Unpacked Row 12 Col U is empt
 assert.strictEqual(simBlankItem.rows[13][20], '', 'Unpacked Row 13 Col U is empty');
 console.log('✓ Test 22 Passed: Auto un-merge unpacks collapsed STTPP when adding next ITEM or blank-ITEM continuation');
 
+// 23. Test resolveActiveRowSttpForUpload_ and openSheetPhotoUploadDialog pre-select active cursor row STTPP
+const headerSheetPhoto21 = [
+  'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+  'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'KET',
+  'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA', 'QTY', 'TOTAL', 'SATUAN', 'PIC', 'KETERANGAN', 'FOTO DOKUMENTASI'
+];
+const activePhotoGrid = {
+  9: headerSheetPhoto21.slice(),
+  10: [1, new Date(2026, 10, 16), '004', 4, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 1, 'K1', 'Barang 1', 'TS 1', 2, 2, 'Pcs', 'Aang', '-', ''],
+  11: [2, new Date(2026, 10, 16), '004', 4, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 2, 'K2', 'Barang 2', 'TS 1', 3, 3, 'Pcs', 'Aang', '-', '']
+};
+const mockActivePhotoSheet = {
+  getLastColumn: () => 21,
+  getLastRow: () => 11,
+  getActiveCell: () => ({ getRow: () => 11 }),
+  getRange: (startRow, startCol, numRows, numCols) => ({
+    getValues: () => {
+      const out = [];
+      for (let rr = 0; rr < numRows; rr++) {
+        const src = activePhotoGrid[startRow + rr] || new Array(21).fill('');
+        out.push(src.slice(startCol - 1, startCol - 1 + numCols));
+      }
+      return out;
+    }
+  })
+};
+const schemaForPhotoDialog = sandbox.getSttpColumnSchema(mockActivePhotoSheet);
+const resolvedActiveTarget = sandbox.resolveActiveRowSttpForUpload_(mockActivePhotoSheet, schemaForPhotoDialog);
+assert.strictEqual(resolvedActiveTarget.noUrutTahun, '004');
+assert.strictEqual(resolvedActiveTarget.tahun, '2026');
+
+let capturedTemplateVars = null;
+let capturedModalTitle = '';
+const prevCreateTemplate = sandbox.HtmlService.createTemplateFromFile;
+sandbox.HtmlService.createTemplateFromFile = (name) => {
+  const tpl = {
+    _name: name,
+    token: '',
+    initialNo: '',
+    initialTahun: '',
+    evaluate() {
+      capturedTemplateVars = { name: tpl._name, token: tpl.token, initialNo: tpl.initialNo, initialTahun: tpl.initialTahun };
+      const outObj = {
+        _title: '',
+        setTitle(t) { outObj._title = t; return outObj; },
+        setWidth() { return outObj; },
+        setHeight() { return outObj; },
+        addMetaTag() { return outObj; },
+        setXFrameOptionsMode() { return outObj; },
+        getContent() { return 'TEMPLATE:' + name; }
+      };
+      return outObj;
+    }
+  };
+  return tpl;
+};
+sandbox.SpreadsheetApp.getActiveSpreadsheet = () => ({
+  getSheetByName: (name) => (name === 'STTP 2026' ? mockActivePhotoSheet : null)
+});
+sandbox.SpreadsheetApp.getUi = () => ({
+  alert: () => {},
+  showModalDialog: (htmlOut, title) => {
+    capturedModalTitle = title;
+  }
+});
+
+sandbox.openSheetPhotoUploadDialog();
+sandbox.HtmlService.createTemplateFromFile = prevCreateTemplate;
+assert.ok(capturedTemplateVars, 'openSheetPhotoUploadDialog must evaluate MobileUpload template');
+assert.strictEqual(capturedTemplateVars.name, 'MobileUpload');
+assert.strictEqual(capturedTemplateVars.token, 'testtoken1234567890');
+assert.strictEqual(capturedTemplateVars.initialNo, '004');
+assert.strictEqual(capturedTemplateVars.initialTahun, '2026');
+assert.ok(capturedModalTitle.includes('Upload'), 'Modal dialog title should be shown');
+console.log('✓ Test 23 Passed: resolveActiveRowSttpForUpload_ & openSheetPhotoUploadDialog pre-select active row STTPP in sheet modal');
+
+
 
 
 
