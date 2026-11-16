@@ -203,7 +203,7 @@ assert.strictEqual(parsedItemsWithUrl[0].keterangan, 'Catatan Penting Item 1');
 assert.strictEqual(parsedItemsWithUrl[1].keterangan, '', 'URL line in KETERANGAN must not appear as item text note');
 console.log('✓ Test 7 Passed: URL lines in KETERANGAN are extracted as photo refs and stripped from item notes');
 
-// 8. Test collapsing 3 rows leaves anchor row COL_FOTO untouched (does NOT merge photo links across rows)
+// 8. Test collapsing 3 rows merges and deduplicates photo links into COL_FOTO separated by ", "
 const multiRowsWithPhotos = [
   ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '22B58SP83101ASX00', 'Connector Housing', '', 2, '', 'Pcs', '', 'https://drive.google.com/file/d/1PhotoFileIdAAAAAAAAAAAAAAA0001/view'],
   ['', new Date(2026, 10, 6), '601', 7, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 2, '', 'Sticker A3 Glossy', '', 1, '', 'Lbr', 'https://drive.google.com/open?id=1PhotoFileIdAAAAAAAAAAAAAAA0001', 'https://drive.google.com/file/d/1PhotoFileIdBBBBBBBBBBBBBBB0002/view'],
@@ -212,15 +212,15 @@ const multiRowsWithPhotos = [
 const collapsePhotoStats = sandbox.collapseAndStandardizeSttpRowsInMemory_(multiRowsWithPhotos, schema21);
 assert.strictEqual(collapsePhotoStats.collapsedRows.length, 1);
 const collapsedPhotoRow = collapsePhotoStats.collapsedRows[0];
-const anchorFotoCol = collapsedPhotoRow[schema21.COL_FOTO - 1].split('\n');
-assert.strictEqual(anchorFotoCol.length, 1, 'Collapsing must keep anchor row COL_FOTO untouched without merging photos across rows');
+const mergedFotoCol = collapsedPhotoRow[schema21.COL_FOTO - 1].split(', ');
+assert.strictEqual(mergedFotoCol.length, 3, 'Duplicate Drive file ID should be deduplicated into 3 unique photo links separated by ", "');
 assert.strictEqual(collapsedPhotoRow[schema21.COL_KETERANGAN - 1], '-\n-\nSurplus Gudang', 'Item notes stay aligned in Col T without URLs');
-console.log('✓ Test 8 Passed: Collapsing multi-row STTPP preserves anchor COL_FOTO without merging photo column');
+console.log('✓ Test 8 Passed: Collapsing multi-row STTPP merges and deduplicates photo links with ", " separator in Column U');
 
-// 9. Test splitMultilineSttpRowsInMemory_ keeps photos only on Item 1's row
+// 9. Test splitMultilineSttpRowsInMemory_ keeps comma-separated photo links on Item 1's row only
 const splitPhotoResult = sandbox.splitMultilineSttpRowsInMemory_([collapsedPhotoRow], schema21);
 assert.strictEqual(splitPhotoResult.expandedRows.length, 3, 'Collapsed row should split back into 3 item rows');
-assert.strictEqual(splitPhotoResult.expandedRows[0][schema21.COL_FOTO - 1].split('\n').length, 1, 'Item 1 row keeps anchor photo link only');
+assert.strictEqual(splitPhotoResult.expandedRows[0][schema21.COL_FOTO - 1].split(', ').length, 3, 'Item 1 row keeps all 3 comma-separated photo links');
 assert.strictEqual(splitPhotoResult.expandedRows[1][schema21.COL_FOTO - 1], '', 'Item 2 row has empty COL_FOTO (no duplication)');
 assert.strictEqual(splitPhotoResult.expandedRows[2][schema21.COL_FOTO - 1], '', 'Item 3 row has empty COL_FOTO (no duplication)');
 console.log('✓ Test 9 Passed: Splitting multiline STTPP row keeps photo links on Item 1 row only');
@@ -389,8 +389,8 @@ const allowedValid = sandbox.doGet({ parameter: { k: 'testtoken1234567890' } });
 assert.strictEqual(allowedValid.getContent(), 'TEMPLATE:MobileUpload', 'doGet with valid ?k= must render MobileUpload');
 console.log('✓ Test 16 Passed: doGet(e) enforces valid ?k= token and blocks missing/invalid tokens');
 
-// 17. Test getWriteColsWithoutFoto_ and collapseSttpGroupRangeAndShiftTrailingRow_ exclude COL_FOTO (Col U) from sheet writes
-assert.strictEqual(sandbox.getWriteColsWithoutFoto_(schema21), 20, '21-col schema with trailing COL_FOTO must write only 20 columns (Col A..T)');
+// 17. Test getWriteColsWithoutFoto_ and collapseSttpGroupRangeAndShiftTrailingRow_ merges photos with ", "
+assert.strictEqual(sandbox.getWriteColsWithoutFoto_(schema21), 20, '21-col schema with trailing COL_FOTO has 20 non-photo columns (Col A..T)');
 const collapseWriteCalls = [];
 const sheetGridRows = {
   10: [1, new Date(2026, 10, 6), '700', 11, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '', 'Barang Satu', '', 2, 2, 'Pcs', '', 'https://drive.google.com/file/d/1KeepRow5PhotoId/view'],
@@ -432,11 +432,15 @@ const collapsedRes = sandbox.collapseSttpGroupRangeAndShiftTrailingRow_(
 );
 assert.strictEqual(collapsedRes, true);
 assert.strictEqual(collapseWriteCalls.length, 1);
-assert.strictEqual(collapseWriteCalls[0].numCols, 20, 'Collapse batch write must stop at column 20 and never touch COL_FOTO (col 21)');
-assert.strictEqual(sheetGridRows[10][20], 'https://drive.google.com/file/d/1KeepRow5PhotoId/view', 'Row 10 Col U photo must remain untouched');
-assert.strictEqual(sheetGridRows[11][20], 'https://drive.google.com/file/d/1KeepRow6PhotoId/view', 'Row 11 Col U photo must not be cleared or merged');
+assert.strictEqual(collapseWriteCalls[0].numCols, 21, 'Collapse batch write writes all 21 columns including merged COL_FOTO');
+assert.strictEqual(
+  sheetGridRows[10][20],
+  'https://drive.google.com/file/d/1KeepRow5PhotoId/view, https://drive.google.com/file/d/1KeepRow6PhotoId/view',
+  'Row 10 Col U photo must merge links from both rows separated by ", "'
+);
+assert.strictEqual(sheetGridRows[11][20], '', 'Row 11 Col U is updated to shifted Row 12 photo (empty) after merge');
 assert.strictEqual(sheetGridRows[10][schema21.COL_DESKRIPSI - 1], 'Barang Satu\nBarang Dua', 'Items still collapse into multiline row 10');
-console.log('✓ Test 17 Passed: collapseSttpGroupRangeAndShiftTrailingRow_ excludes COL_FOTO (Col U) from sheet writes');
+console.log('✓ Test 17 Passed: collapseSttpGroupRangeAndShiftTrailingRow_ merges photo links with ", " separator');
 
 // 18. Test generateSampleSttpData creates realistic test documents with completely blank COL_FOTO
 const sampleGrid = {};
@@ -660,7 +664,7 @@ function buildCollapsedTestSheet() {
     10: [
       1, new Date(2026, 10, 16), '004', 4, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP',
       '1\n2\n3', 'K1\nK2\nK3', 'Barang 1\nBarang 2\nBarang 3', 'TS 1\nTS 2\nTS 3', '2\n3\n4', 9, 'Pcs\nSet\nLbr', 'Aang', 'Ket 1\nKet 2\nKet 3',
-      'https://drive.google.com/file/d/1CollapsedRow10Photo/view'
+      'https://drive.google.com/file/d/1CollapsedRow10PhotoA/view, https://drive.google.com/file/d/1CollapsedRow10PhotoB/view'
     ],
     11: new Array(21).fill('')
   };
@@ -726,8 +730,14 @@ assert.strictEqual(simItem.rows[12][13], 'Barang 3');
 assert.strictEqual(simItem.rows[13][11], 4, 'Row 13 becomes continuation ITEM = 4');
 assert.strictEqual(simItem.rows[13][2], '004', 'Row 13 keeps same NO URUT TAHUN = 004');
 assert.strictEqual(simItem.rows[13][3], 4, 'Row 13 keeps same NO URUT BULAN = 4');
-assert.strictEqual(simItem.rows[10][20], 'https://drive.google.com/file/d/1CollapsedRow10Photo/view', 'Col U photo at Row 10 stays untouched');
-assert.ok(simItem.setCalls.every((c) => c.numCols <= 20), 'Batch writes never touch Col U (col 21)');
+assert.strictEqual(
+  simItem.rows[10][20],
+  'https://drive.google.com/file/d/1CollapsedRow10PhotoA/view, https://drive.google.com/file/d/1CollapsedRow10PhotoB/view',
+  'Col U comma-separated photos stay on Item 1 (Row 10)'
+);
+assert.strictEqual(simItem.rows[11][20], '', 'Unpacked Row 11 Col U is empty');
+assert.strictEqual(simItem.rows[12][20], '', 'Unpacked Row 12 Col U is empty');
+assert.strictEqual(simItem.rows[13][20], '', 'Unpacked Row 13 Col U is empty');
 
 // 22b: User leaves ITEM blank on Row 11 and types DESKRIPSI BARANG = 'Item Keempat'
 const simBlankItem = buildCollapsedTestSheet();
@@ -747,7 +757,14 @@ assert.strictEqual(simBlankItem.rows[12][11], 3);
 assert.strictEqual(simBlankItem.rows[13][11], 4, 'Blank ITEM below collapsed STTPP auto-fills ITEM = 4 after un-merge');
 assert.strictEqual(simBlankItem.rows[13][13], 'Item Keempat');
 assert.strictEqual(simBlankItem.rows[13][2], '004', 'Continuation retains NO URUT TAHUN = 004');
-assert.strictEqual(simBlankItem.rows[10][20], 'https://drive.google.com/file/d/1CollapsedRow10Photo/view', 'Col U photo stays untouched on blank-ITEM continuation');
+assert.strictEqual(
+  simBlankItem.rows[10][20],
+  'https://drive.google.com/file/d/1CollapsedRow10PhotoA/view, https://drive.google.com/file/d/1CollapsedRow10PhotoB/view',
+  'Col U comma-separated photos stay on Row 10 on blank-ITEM continuation'
+);
+assert.strictEqual(simBlankItem.rows[11][20], '', 'Unpacked Row 11 Col U is empty');
+assert.strictEqual(simBlankItem.rows[12][20], '', 'Unpacked Row 12 Col U is empty');
+assert.strictEqual(simBlankItem.rows[13][20], '', 'Unpacked Row 13 Col U is empty');
 console.log('✓ Test 22 Passed: Auto un-merge unpacks collapsed STTPP when adding next ITEM or blank-ITEM continuation');
 
 

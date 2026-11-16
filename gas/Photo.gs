@@ -19,10 +19,19 @@ var STTPP_MAX_PHOTO_BYTES = 8 * 1024 * 1024; // 8 MB max per image
 function isPhotoUrlLine_(line) {
   var clean = String(line || "").trim();
   if (!clean) return false;
-  if (/^https?:\/\/\S+$/i.test(clean)) return true;
-  if (/^drive\.google\.com\/\S+$/i.test(clean)) return true;
   if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(clean)) return true;
-  return false;
+  var parts = clean.split(",");
+  var foundAny = false;
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i].trim();
+    if (!p) continue;
+    if (/^https?:\/\/\S+$/i.test(p) || /^drive\.google\.com\/\S+$/i.test(p)) {
+      foundAny = true;
+    } else {
+      return false;
+    }
+  }
+  return foundAny;
 }
 
 /**
@@ -64,11 +73,24 @@ function getPhotoRefDedupKey_(ref) {
 function splitPhotoRefs_(rawCellVal) {
   if (rawCellVal === null || rawCellVal === undefined) return [];
   var rawLines = String(rawCellVal).split(/[\r\n]+/);
+  var tokens = [];
+  for (var r = 0; r < rawLines.length; r++) {
+    var rawLine = rawLines[r].trim();
+    if (!rawLine) continue;
+    if (/^data:image\//i.test(rawLine)) {
+      tokens.push(rawLine);
+    } else {
+      var commaParts = rawLine.split(",");
+      for (var c = 0; c < commaParts.length; c++) {
+        tokens.push(commaParts[c].trim());
+      }
+    }
+  }
+
   var refs = [];
   var seen = {};
-
-  for (var i = 0; i < rawLines.length; i++) {
-    var line = rawLines[i].trim();
+  for (var i = 0; i < tokens.length; i++) {
+    var line = tokens[i].trim();
     if (!line || line === "-" || line === "—") continue;
     if (isPhotoUrlLine_(line) || extractDriveFileId_(line)) {
       var normalized = line;
@@ -723,7 +745,7 @@ function uploadSttpPhotos(k, payload) {
       }
     }
 
-    cell.setValue(merged.join("\n")).setWrap(true);
+    cell.setValue(merged.join(", ")).setWrap(true);
     SpreadsheetApp.flush();
 
     return {

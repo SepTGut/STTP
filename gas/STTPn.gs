@@ -646,13 +646,22 @@ function getWriteColsWithoutFoto_(schema) {
   return schema.TOTAL_COLS;
 }
 
-function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
+function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema, mergedPhotoRefs) {
   var packed = new Array(schema.TOTAL_COLS);
   for (var c = 0; c < schema.TOTAL_COLS; c++) {
     packed[c] = (anchorRowData && anchorRowData[c] !== undefined && anchorRowData[c] !== null) ? anchorRowData[c] : "";
   }
 
   packed[schema.COL_NO - 1] = rowNum - STTP_START_ROW + 1;
+
+  if (schema.COL_FOTO) {
+    if (Array.isArray(mergedPhotoRefs)) {
+      packed[schema.COL_FOTO - 1] = mergedPhotoRefs.join(", ");
+    } else if (typeof extractPhotoRefsFromRow_ === "function") {
+      var extractedRefs = extractPhotoRefsFromRow_(anchorRowData, schema);
+      packed[schema.COL_FOTO - 1] = extractedRefs.join(", ");
+    }
+  }
 
   if (!items || items.length === 0) {
     return packed;
@@ -1071,15 +1080,16 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
   if (!sheet || groupEndRow <= groupStartRow) return false;
   if (!schema) schema = getSttpColumnSchema(sheet);
 
-  var writeCols = getWriteColsWithoutFoto_(schema);
+  var totalCols = schema.TOTAL_COLS;
   var maxAffectedRow = (trailingRow && trailingRow > groupEndRow) ? trailingRow : groupEndRow;
   var totalReadRows = maxAffectedRow - groupStartRow + 1;
-  var readRange = sheet.getRange(groupStartRow, 1, totalReadRows, schema.TOTAL_COLS);
+  var readRange = sheet.getRange(groupStartRow, 1, totalReadRows, totalCols);
   var sliceValues = readRange.getValues();
 
   var groupRowCount = groupEndRow - groupStartRow + 1;
   var anchorRowData = sliceValues[0];
   var combinedItems = [];
+  var groupRowsSlice = sliceValues.slice(0, groupRowCount);
 
   for (var i = 0; i < groupRowCount; i++) {
     var rowItems = parseRowIntoMaterialItems(sliceValues[i], schema);
@@ -1090,13 +1100,17 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 
   if (combinedItems.length === 0) return false;
 
-  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema).slice(0, writeCols);
+  var mergedPhotoRefs = (typeof mergePhotoRefsFromRows_ === "function")
+    ? mergePhotoRefsFromRows_(groupRowsSlice, schema)
+    : [];
+
+  var packedRow = packItemsIntoMultilineRowData_(anchorRowData, combinedItems, groupStartRow, schema, mergedPhotoRefs);
 
   // If collapsing an expanded group in the middle of the sheet (with rows below it), physically delete
   // the extra expanded rows so no blank gap rows remain and Col A stays sequential.
   var lastRowInSheet = sheet.getLastRow ? sheet.getLastRow() : groupEndRow;
   if (!trailingRowData && lastRowInSheet > groupEndRow && typeof sheet.deleteRows === "function") {
-    var anchorRange = sheet.getRange(groupStartRow, 1, 1, writeCols);
+    var anchorRange = sheet.getRange(groupStartRow, 1, 1, totalCols);
     anchorRange.setValues([packedRow]);
     anchorRange.setWrap(true).setVerticalAlignment("middle");
     sheet.deleteRows(groupStartRow + 1, groupRowCount - 1);
@@ -1113,20 +1127,30 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
   var shiftedTrailingRowNum = null;
   if (trailingRowData) {
     shiftedTrailingRowNum = groupStartRow + 1;
-    var shiftedCopy = trailingRowData.slice(0, writeCols);
+    var rawTrailingSliceRow = sliceValues[sliceValues.length - 1];
+    var shiftedCopy = new Array(totalCols);
+    for (var tc = 0; tc < totalCols; tc++) {
+      if (tc < trailingRowData.length) {
+        shiftedCopy[tc] = trailingRowData[tc];
+      } else if (rawTrailingSliceRow && tc < rawTrailingSliceRow.length) {
+        shiftedCopy[tc] = rawTrailingSliceRow[tc];
+      } else {
+        shiftedCopy[tc] = "";
+      }
+    }
     shiftedCopy[schema.COL_NO - 1] = shiftedTrailingRowNum - STTP_START_ROW + 1;
     outMatrix.push(shiftedCopy);
   }
 
   while (outMatrix.length < totalReadRows) {
-    var emptyRow = new Array(writeCols);
+    var emptyRow = new Array(totalCols);
     clearSttpRowInMemory(emptyRow);
     outMatrix.push(emptyRow);
   }
 
-  var writeRange = sheet.getRange(groupStartRow, 1, totalReadRows, writeCols);
+  var writeRange = sheet.getRange(groupStartRow, 1, totalReadRows, totalCols);
   writeRange.setValues(outMatrix);
-  sheet.getRange(groupStartRow, 1, 1, writeCols).setWrap(true).setVerticalAlignment("middle");
+  sheet.getRange(groupStartRow, 1, 1, totalCols).setWrap(true).setVerticalAlignment("middle");
   try {
     sheet.autoResizeRows(groupStartRow, 1);
   } catch (e) { }
@@ -1142,28 +1166,35 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 /**
  * Unpacks a collapsed multiline STTPP row at collapsedRowNum into individual 1-item-per-row rows
  * and appends trailingRowData immediately after the unpacked items as the next item of the same STTPP group.
- * Excludes COL_FOTO from batch writes so existing photo links in Column U remain untouched.
+ * Keeps existing photo links on Item 1's row (comma-separated) while leaving unpacked sub-rows' COL_FOTO empty.
  */
 function expandCollapsedSttpRowAndAppendTrailingRow_(sheet, collapsedRowNum, trailingRowNum, trailingRowData, schema, focusCol) {
   if (!sheet || !collapsedRowNum || collapsedRowNum < STTP_START_ROW) return false;
   if (!schema) schema = getSttpColumnSchema(sheet);
 
-  var writeCols = getWriteColsWithoutFoto_(schema);
-  var collapsedRowData = sheet.getRange(collapsedRowNum, 1, 1, schema.TOTAL_COLS).getValues()[0];
+  var totalCols = schema.TOTAL_COLS;
+  var collapsedRowData = sheet.getRange(collapsedRowNum, 1, 1, totalCols).getValues()[0];
   var items = parseRowIntoMaterialItems(collapsedRowData, schema);
   if (!items || items.length <= 1) return false;
+
+  var rowPhotos = (typeof extractPhotoRefsFromRow_ === "function")
+    ? extractPhotoRefsFromRow_(collapsedRowData, schema)
+    : [];
 
   var expandedSlice = [];
   for (var i = 0; i < items.length; i++) {
     var rNum = collapsedRowNum + i;
-    var singleItemRow = packItemsIntoMultilineRowData_(collapsedRowData, [items[i]], rNum, schema).slice(0, writeCols);
+    var singleItemRow = packItemsIntoMultilineRowData_(collapsedRowData, [items[i]], rNum, schema, i === 0 ? rowPhotos : []);
     if (schema.COL_ITEM) singleItemRow[schema.COL_ITEM - 1] = i + 1;
     expandedSlice.push(singleItemRow);
   }
 
   var newTrailingRowNum = collapsedRowNum + items.length;
   if (trailingRowData) {
-    var trailingCopy = trailingRowData.slice(0, writeCols);
+    var trailingCopy = new Array(totalCols);
+    for (var tc = 0; tc < totalCols; tc++) {
+      trailingCopy[tc] = (tc < trailingRowData.length) ? trailingRowData[tc] : "";
+    }
     trailingCopy[schema.COL_NO - 1] = newTrailingRowNum - STTP_START_ROW + 1;
     if (schema.COL_ITEM) {
       var rawTrItem = String(trailingCopy[schema.COL_ITEM - 1] || "").trim();
@@ -1192,7 +1223,7 @@ function expandCollapsedSttpRowAndAppendTrailingRow_(sheet, collapsedRowNum, tra
     }
   }
 
-  var writeRange = sheet.getRange(collapsedRowNum, 1, expandedSlice.length, writeCols);
+  var writeRange = sheet.getRange(collapsedRowNum, 1, expandedSlice.length, totalCols);
   writeRange.setValues(expandedSlice);
   writeRange.setWrap(true).setVerticalAlignment("middle");
   try {

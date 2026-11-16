@@ -75,20 +75,20 @@ function migrateAndSplitMultilineSttp() {
     sheet.insertRowsAfter(sheet.getMaxRows(), requiredTotalSheetRows - sheet.getMaxRows());
   }
 
-  // Clear existing data range and write expanded rows in 1 batch (excluding COL_FOTO)
-  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
+  // Clear existing data range and write expanded rows in 1 batch
+  var totalCols = schema.TOTAL_COLS;
   var clearCount = Math.max(numRows, expandedRows.length);
   var writeMatrix = [];
   for (var wr = 0; wr < expandedRows.length; wr++) {
-    writeMatrix.push(expandedRows[wr].slice(0, writeCols));
+    writeMatrix.push(expandedRows[wr].slice(0, totalCols));
   }
   while (writeMatrix.length < clearCount) {
-    var emptyRow = new Array(writeCols);
-    for (var ec = 0; ec < writeCols; ec++) emptyRow[ec] = "";
+    var emptyRow = new Array(totalCols);
+    for (var ec = 0; ec < totalCols; ec++) emptyRow[ec] = "";
     writeMatrix.push(emptyRow);
   }
 
-  var targetRange = sheet.getRange(STTP_START_ROW, 1, writeMatrix.length, writeCols);
+  var targetRange = sheet.getRange(STTP_START_ROW, 1, writeMatrix.length, totalCols);
   targetRange.setValues(writeMatrix);
 
   applySttpVisualFormatting_(sheet, expandedRows.length, schema);
@@ -163,8 +163,8 @@ function fixFormat() {
 
   if (ui) ss.toast("Menggabungkan & menstandardisasi baris STTPP...", "Fix Format", 5);
 
-  var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
-  var fullRange = sheet.getRange(STTP_START_ROW, 1, numRows, schema.TOTAL_COLS);
+  var totalCols = schema.TOTAL_COLS;
+  var fullRange = sheet.getRange(STTP_START_ROW, 1, numRows, totalCols);
   var rawValues = fullRange.getValues();
 
   var stats = collapseAndStandardizeSttpRowsInMemory_(rawValues, schema);
@@ -172,15 +172,15 @@ function fixFormat() {
 
   var writeMatrix = [];
   for (var cr = 0; cr < collapsedRows.length; cr++) {
-    writeMatrix.push(collapsedRows[cr].slice(0, writeCols));
+    writeMatrix.push(collapsedRows[cr].slice(0, totalCols));
   }
   while (writeMatrix.length < numRows) {
-    var emptyRow = new Array(writeCols);
-    for (var ec = 0; ec < writeCols; ec++) emptyRow[ec] = "";
+    var emptyRow = new Array(totalCols);
+    for (var ec = 0; ec < totalCols; ec++) emptyRow[ec] = "";
     writeMatrix.push(emptyRow);
   }
 
-  sheet.getRange(STTP_START_ROW, 1, numRows, writeCols).setValues(writeMatrix);
+  fullRange.setValues(writeMatrix);
   applySttpVisualFormatting_(sheet, Math.max(collapsedRows.length, 1), schema);
   SpreadsheetApp.flush();
 
@@ -307,7 +307,10 @@ function collapseAndStandardizeSttpRowsInMemory_(rawValues, schema) {
       collapsedGroupsCount++;
     }
     var targetSheetRow = STTP_START_ROW + g;
-    var packed = packItemsIntoMultilineRowData_(grp.anchorRow, grp.items, targetSheetRow, schema);
+    var mergedPhotos = (typeof mergePhotoRefsFromRows_ === "function")
+      ? mergePhotoRefsFromRows_(grp.rows, schema)
+      : [];
+    var packed = packItemsIntoMultilineRowData_(grp.anchorRow, grp.items, targetSheetRow, schema, mergedPhotos);
     collapsedRows.push(packed);
   }
 
@@ -353,7 +356,7 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       if (rawNoTahun) {
         var singleEmpty = row.slice(0, schema.TOTAL_COLS);
         if (schema.COL_ITEM) singleEmpty[schema.COL_ITEM - 1] = 1;
-        if (schema.COL_FOTO) singleEmpty[schema.COL_FOTO - 1] = rowPhotos.join("\n");
+        if (schema.COL_FOTO) singleEmpty[schema.COL_FOTO - 1] = rowPhotos.join(", ");
         expandedRows.push(singleEmpty);
       }
       continue;
@@ -409,7 +412,7 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
 
       // Keep photos only on Item 1's row so they are never duplicated across split rows
       if (schema.COL_FOTO) {
-        newRow[schema.COL_FOTO - 1] = (i === 0) ? rowPhotos.join("\n") : "";
+        newRow[schema.COL_FOTO - 1] = (i === 0) ? rowPhotos.join(", ") : "";
       }
 
       expandedRows.push(newRow);
@@ -490,16 +493,21 @@ function expandActiveSttpRow() {
     }
   }
 
+  var rowPhotos = (typeof extractPhotoRefsFromRow_ === "function")
+    ? extractPhotoRefsFromRow_(rowData, schema)
+    : [];
+
+  var totalCols = schema.TOTAL_COLS;
   var expandedSlice = [];
   for (var i = 0; i < items.length; i++) {
     var rNum = targetRow + i;
     var itm = items[i];
-    var singleItemRow = packItemsIntoMultilineRowData_(rowData, [itm], rNum, schema).slice(0, writeCols);
+    var singleItemRow = packItemsIntoMultilineRowData_(rowData, [itm], rNum, schema, i === 0 ? rowPhotos : []);
     if (schema.COL_ITEM) singleItemRow[schema.COL_ITEM - 1] = i + 1;
     expandedSlice.push(singleItemRow);
   }
 
-  sheet.getRange(targetRow, 1, expandedSlice.length, writeCols).setValues(expandedSlice);
+  sheet.getRange(targetRow, 1, expandedSlice.length, totalCols).setValues(expandedSlice);
   if (typeof repairColASequentialNumbers === "function") {
     repairColASequentialNumbers(sheet, schema);
   }
