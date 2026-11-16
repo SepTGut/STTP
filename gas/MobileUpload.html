@@ -422,6 +422,21 @@
       color: var(--muted);
       font-size: 12.5px;
     }
+
+    @media (min-width: 720px) {
+      .app-shell,
+      .bottom-bar-inner {
+        max-width: 1040px;
+      }
+
+      .sttp-list {
+        max-height: 360px;
+      }
+
+      .thumb-grid {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
   </style>
 </head>
 

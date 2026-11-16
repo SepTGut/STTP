@@ -372,8 +372,8 @@ function openSheetPhotoUploadDialog() {
 
   var htmlOutput = template.evaluate()
     .setTitle('🖼️ Upload Foto Dokumentasi STTPP')
-    .setWidth(560)
-    .setHeight(720);
+    .setWidth(1120)
+    .setHeight(840);
 
   SpreadsheetApp.getUi().showModalDialog(htmlOutput, '🖼️ Upload / Tambah Foto Dokumentasi STTPP');
 }
