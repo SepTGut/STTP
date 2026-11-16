@@ -64,6 +64,8 @@ function onOpen() {
   ui.createMenu('⬇️ Baris Terakhir')
     .addItem('⬇️ Loncat ke Baris Terakhir (Berisi Data)', 'goToLatestRow')
     .addItem('➕ Loncat ke Baris Baru Kosong (Siap Ketik)', 'goToNextEmptyRow')
+    .addSeparator()
+    .addItem('🔓 Pecah / Edit Ulang STTPP Terakhir', 'expandActiveSttpRow')
     .addToUi();
 
   try {

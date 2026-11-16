@@ -647,6 +647,110 @@ assert.strictEqual(splitDistinctPic.expandedRows[0][schemaPicAfterSatuan.COL_PIC
 assert.strictEqual(splitDistinctPic.expandedRows[1][schemaPicAfterSatuan.COL_PIC - 1], 'Budi');
 console.log('✓ Test 21 Passed: PIC after SATUAN schema resolves accurately and handles shared & per-item PIC across collapse/split');
 
+// 22. Test auto un-merge (expandCollapsedSttpRowAndAppendTrailingRow_ + onEdit) when typing next ITEM or blank ITEM + DESKRIPSI below collapsed STTPP
+sandbox.verifyAppSignature = () => true;
+const headerUnmerge21 = [
+  'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+  'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'KET',
+  'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA', 'QTY', 'TOTAL', 'SATUAN', 'PIC', 'KETERANGAN', 'FOTO DOKUMENTASI'
+];
+function buildCollapsedTestSheet() {
+  const rows = {
+    9: headerUnmerge21.slice(),
+    10: [
+      1, new Date(2026, 10, 16), '004', 4, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP',
+      '1\n2\n3', 'K1\nK2\nK3', 'Barang 1\nBarang 2\nBarang 3', 'TS 1\nTS 2\nTS 3', '2\n3\n4', 9, 'Pcs\nSet\nLbr', 'Aang', 'Ket 1\nKet 2\nKet 3',
+      'https://drive.google.com/file/d/1CollapsedRow10Photo/view'
+    ],
+    11: new Array(21).fill('')
+  };
+  let maxRows = 30;
+  let lastRow = 11;
+  const setCalls = [];
+  const sheetObj = {
+    getName: () => 'STTP 2026',
+    getLastColumn: () => 21,
+    getLastRow: () => lastRow,
+    getMaxRows: () => maxRows,
+    insertRowsAfter: (afterRow, count) => {
+      maxRows += count;
+    },
+    getRange: (startRow, startCol, numRows, numCols) => ({
+      getValues: () => {
+        const out = [];
+        for (let rr = 0; rr < numRows; rr++) {
+          const src = rows[startRow + rr] || new Array(21).fill('');
+          out.push(src.slice(startCol - 1, startCol - 1 + numCols));
+        }
+        return out;
+      },
+      getFormulas: () => Array.from({ length: numRows }, () => new Array(numCols).fill('')),
+      setValues: (matrix) => {
+        setCalls.push({ startRow, startCol, numRows, numCols });
+        for (let rr = 0; rr < matrix.length; rr++) {
+          const targetR = startRow + rr;
+          if (!rows[targetR]) rows[targetR] = new Array(21).fill('');
+          for (let cc = 0; cc < matrix[rr].length; cc++) {
+            rows[targetR][startCol - 1 + cc] = matrix[rr][cc];
+          }
+          if (targetR > lastRow) lastRow = targetR;
+        }
+      },
+      setWrap: () => ({ setVerticalAlignment: () => {} }),
+      setNumberFormat: () => {}
+    }),
+    autoResizeRows: () => {},
+    setActiveRange: () => {}
+  };
+  return { rows, setCalls, sheetObj };
+}
+
+// 22a: User types ITEM = 4 on Row 11 right below collapsed 3-item STTPP 004 at Row 10
+const simItem = buildCollapsedTestSheet();
+simItem.rows[11][11] = 4; // Col L (ITEM) = 4
+sandbox.onEdit({
+  value: '4',
+  range: {
+    getSheet: () => simItem.sheetObj,
+    getRow: () => 11,
+    getNumRows: () => 1,
+    getColumn: () => 12
+  }
+});
+assert.strictEqual(simItem.rows[10][11], 1, 'Row 10 unpacks ITEM = 1');
+assert.strictEqual(simItem.rows[10][13], 'Barang 1');
+assert.strictEqual(simItem.rows[11][11], 2, 'Row 11 unpacks ITEM = 2');
+assert.strictEqual(simItem.rows[11][13], 'Barang 2');
+assert.strictEqual(simItem.rows[12][11], 3, 'Row 12 unpacks ITEM = 3');
+assert.strictEqual(simItem.rows[12][13], 'Barang 3');
+assert.strictEqual(simItem.rows[13][11], 4, 'Row 13 becomes continuation ITEM = 4');
+assert.strictEqual(simItem.rows[13][2], '004', 'Row 13 keeps same NO URUT TAHUN = 004');
+assert.strictEqual(simItem.rows[13][3], 4, 'Row 13 keeps same NO URUT BULAN = 4');
+assert.strictEqual(simItem.rows[10][20], 'https://drive.google.com/file/d/1CollapsedRow10Photo/view', 'Col U photo at Row 10 stays untouched');
+assert.ok(simItem.setCalls.every((c) => c.numCols <= 20), 'Batch writes never touch Col U (col 21)');
+
+// 22b: User leaves ITEM blank on Row 11 and types DESKRIPSI BARANG = 'Item Keempat'
+const simBlankItem = buildCollapsedTestSheet();
+simBlankItem.rows[11][13] = 'Item Keempat'; // Col N (DESKRIPSI)
+sandbox.onEdit({
+  value: 'Item Keempat',
+  range: {
+    getSheet: () => simBlankItem.sheetObj,
+    getRow: () => 11,
+    getNumRows: () => 1,
+    getColumn: () => 14
+  }
+});
+assert.strictEqual(simBlankItem.rows[10][11], 1);
+assert.strictEqual(simBlankItem.rows[11][11], 2);
+assert.strictEqual(simBlankItem.rows[12][11], 3);
+assert.strictEqual(simBlankItem.rows[13][11], 4, 'Blank ITEM below collapsed STTPP auto-fills ITEM = 4 after un-merge');
+assert.strictEqual(simBlankItem.rows[13][13], 'Item Keempat');
+assert.strictEqual(simBlankItem.rows[13][2], '004', 'Continuation retains NO URUT TAHUN = 004');
+assert.strictEqual(simBlankItem.rows[10][20], 'https://drive.google.com/file/d/1CollapsedRow10Photo/view', 'Col U photo stays untouched on blank-ITEM continuation');
+console.log('✓ Test 22 Passed: Auto un-merge unpacks collapsed STTPP when adding next ITEM or blank-ITEM continuation');
+
+
 
 
 

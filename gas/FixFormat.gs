@@ -438,37 +438,76 @@ function expandActiveSttpRow() {
     : ensureHybridColumnsExist(sheet);
 
   var activeRow = sheet.getActiveCell() ? sheet.getActiveCell().getRow() : STTP_START_ROW;
-  if (activeRow < STTP_START_ROW || activeRow > sheet.getLastRow()) {
-    ui.alert("Pilih baris data STTPP (Baris 4 ke bawah) yang ingin dipecah menjadi baris per item.");
+  var lastRow = sheet.getLastRow();
+  if (activeRow < STTP_START_ROW) {
+    ui.alert("Pilih baris data STTPP (Baris " + STTP_START_ROW + " ke bawah) yang ingin dipecah menjadi baris per item.");
     return;
   }
 
   var writeCols = (typeof getWriteColsWithoutFoto_ === "function") ? getWriteColsWithoutFoto_(schema) : schema.TOTAL_COLS;
-  var rowData = sheet.getRange(activeRow, 1, 1, schema.TOTAL_COLS).getValues()[0];
-  var items = parseRowIntoMaterialItems(rowData, schema);
+  var targetRow = activeRow;
+  var rowData = (targetRow <= lastRow)
+    ? sheet.getRange(targetRow, 1, 1, schema.TOTAL_COLS).getValues()[0]
+    : null;
+  var items = rowData ? parseRowIntoMaterialItems(rowData, schema) : [];
+
+  // Smart fallback: if cursor is on an empty row or unfinished draft row without items,
+  // check the nearest preceding STTPP row and unpack it if collapsed.
+  if (items.length <= 1 && typeof getPreviousActiveSttpRow === "function") {
+    var rowKode = (rowData && schema.COL_KODE) ? String(rowData[schema.COL_KODE - 1] || "").trim() : "";
+    var rowDesc = rowData ? String(rowData[schema.COL_DESKRIPSI - 1] || "").trim() : "";
+    if (!rowKode && !rowDesc) {
+      var prev = getPreviousActiveSttpRow(sheet, Math.min(targetRow, lastRow + 1), schema);
+      if (prev && prev.isAlreadyCollapsed && prev.anchorRow >= STTP_START_ROW) {
+        if (targetRow <= lastRow && rowData) {
+          var blankSlice = new Array(writeCols);
+          for (var bc = 0; bc < writeCols; bc++) blankSlice[bc] = "";
+          sheet.getRange(targetRow, 1, 1, writeCols).setValues([blankSlice]);
+        }
+        targetRow = prev.anchorRow;
+        rowData = sheet.getRange(targetRow, 1, 1, schema.TOTAL_COLS).getValues()[0];
+        items = parseRowIntoMaterialItems(rowData, schema);
+      }
+    }
+  }
+
   if (items.length <= 1) {
     ss.toast("Baris ini hanya memiliki 1 item (tidak perlu dipecah).", "Info STTPP", 3);
     return;
   }
 
-  // Insert (items.length - 1) rows right below activeRow
-  sheet.insertRowsAfter(activeRow, items.length - 1);
+  // Only insert rows physically when there are populated rows below targetRow so Col U (FOTO) is not shifted unnecessarily
+  var hasRowsBelow = (typeof findLastPopulatedSttpRow_ === "function")
+    ? (findLastPopulatedSttpRow_(sheet, schema) > targetRow)
+    : (sheet.getLastRow() > targetRow);
+  if (hasRowsBelow) {
+    sheet.insertRowsAfter(targetRow, items.length - 1);
+  } else {
+    var neededMax = targetRow + items.length - 1;
+    var maxRows = sheet.getMaxRows();
+    if (maxRows < neededMax) {
+      sheet.insertRowsAfter(maxRows, neededMax - maxRows);
+    }
+  }
 
   var expandedSlice = [];
   for (var i = 0; i < items.length; i++) {
-    var rNum = activeRow + i;
+    var rNum = targetRow + i;
     var itm = items[i];
     var singleItemRow = packItemsIntoMultilineRowData_(rowData, [itm], rNum, schema).slice(0, writeCols);
     if (schema.COL_ITEM) singleItemRow[schema.COL_ITEM - 1] = i + 1;
     expandedSlice.push(singleItemRow);
   }
 
-  sheet.getRange(activeRow, 1, expandedSlice.length, writeCols).setValues(expandedSlice);
+  sheet.getRange(targetRow, 1, expandedSlice.length, writeCols).setValues(expandedSlice);
   if (typeof repairColASequentialNumbers === "function") {
     repairColASequentialNumbers(sheet, schema);
   }
   try {
-    sheet.autoResizeRows(activeRow, expandedSlice.length);
+    sheet.autoResizeRows(targetRow, expandedSlice.length);
+  } catch (e) { }
+  try {
+    sheet.setActiveRange(sheet.getRange(targetRow + items.length - 1, schema.COL_DESKRIPSI || 14));
   } catch (e) { }
   ss.toast("Baris STTPP dipecah menjadi " + items.length + " baris item. Akan otomatis digabung kembali saat membuat STTPP baru.", "Pecah Baris", 4);
 }

@@ -1140,6 +1140,75 @@ function collapseSttpGroupRangeAndShiftTrailingRow_(sheet, groupStartRow, groupE
 }
 
 /**
+ * Unpacks a collapsed multiline STTPP row at collapsedRowNum into individual 1-item-per-row rows
+ * and appends trailingRowData immediately after the unpacked items as the next item of the same STTPP group.
+ * Excludes COL_FOTO from batch writes so existing photo links in Column U remain untouched.
+ */
+function expandCollapsedSttpRowAndAppendTrailingRow_(sheet, collapsedRowNum, trailingRowNum, trailingRowData, schema, focusCol) {
+  if (!sheet || !collapsedRowNum || collapsedRowNum < STTP_START_ROW) return false;
+  if (!schema) schema = getSttpColumnSchema(sheet);
+
+  var writeCols = getWriteColsWithoutFoto_(schema);
+  var collapsedRowData = sheet.getRange(collapsedRowNum, 1, 1, schema.TOTAL_COLS).getValues()[0];
+  var items = parseRowIntoMaterialItems(collapsedRowData, schema);
+  if (!items || items.length <= 1) return false;
+
+  var expandedSlice = [];
+  for (var i = 0; i < items.length; i++) {
+    var rNum = collapsedRowNum + i;
+    var singleItemRow = packItemsIntoMultilineRowData_(collapsedRowData, [items[i]], rNum, schema).slice(0, writeCols);
+    if (schema.COL_ITEM) singleItemRow[schema.COL_ITEM - 1] = i + 1;
+    expandedSlice.push(singleItemRow);
+  }
+
+  var newTrailingRowNum = collapsedRowNum + items.length;
+  if (trailingRowData) {
+    var trailingCopy = trailingRowData.slice(0, writeCols);
+    trailingCopy[schema.COL_NO - 1] = newTrailingRowNum - STTP_START_ROW + 1;
+    if (schema.COL_ITEM) {
+      var rawTrItem = String(trailingCopy[schema.COL_ITEM - 1] || "").trim();
+      var mTrItem = rawTrItem.match(/\d+/);
+      var trItemInt = mTrItem ? parseInt(mTrItem[0], 10) : 0;
+      trailingCopy[schema.COL_ITEM - 1] = (trItemInt > items.length) ? trItemInt : (items.length + 1);
+    }
+    trailingCopy[schema.COL_NO_TAHUN - 1] = collapsedRowData[schema.COL_NO_TAHUN - 1];
+    trailingCopy[schema.COL_NO_BULAN - 1] = collapsedRowData[schema.COL_NO_BULAN - 1];
+    expandedSlice.push(trailingCopy);
+  }
+
+  var currentSpan = (trailingRowNum && trailingRowNum > collapsedRowNum)
+    ? (trailingRowNum - collapsedRowNum + 1)
+    : 1;
+  var lastRowInSheet = sheet.getLastRow ? sheet.getLastRow() : (trailingRowNum || collapsedRowNum);
+  var effectiveEndRow = trailingRowNum || collapsedRowNum;
+
+  if (lastRowInSheet > effectiveEndRow && expandedSlice.length > currentSpan && typeof sheet.insertRowsAfter === "function") {
+    sheet.insertRowsAfter(effectiveEndRow, expandedSlice.length - currentSpan);
+  } else if (typeof sheet.getMaxRows === "function" && typeof sheet.insertRowsAfter === "function") {
+    var neededLastRow = collapsedRowNum + expandedSlice.length - 1;
+    var maxR = sheet.getMaxRows();
+    if (maxR < neededLastRow) {
+      sheet.insertRowsAfter(maxR, neededLastRow - maxR);
+    }
+  }
+
+  var writeRange = sheet.getRange(collapsedRowNum, 1, expandedSlice.length, writeCols);
+  writeRange.setValues(expandedSlice);
+  writeRange.setWrap(true).setVerticalAlignment("middle");
+  try {
+    sheet.autoResizeRows(collapsedRowNum, expandedSlice.length);
+  } catch (e) { }
+  repairColASequentialNumbers(sheet, schema);
+
+  if (trailingRowData && focusCol) {
+    try {
+      sheet.setActiveRange(sheet.getRange(newTrailingRowNum, focusCol));
+    } catch (e) { }
+  }
+  return true;
+}
+
+/**
  * Populates default STTPP group columns on rowData when starting a new STTPP (ITEM = 1)
  * or inheriting from an existing group anchor.
  */
@@ -1223,7 +1292,11 @@ function applySttpGroupMetadataInMemory(sheet, row, rowData, schema, isNewGroup,
       var cIdx = groupCols[g] - 1;
       if (cIdx >= 0 && anchor[cIdx] !== "" && anchor[cIdx] !== null && anchor[cIdx] !== undefined) {
         if (rowData[cIdx] === "" || rowData[cIdx] === null || rowData[cIdx] === undefined) {
-          rowData[cIdx] = anchor[cIdx];
+          var inheritedVal = anchor[cIdx];
+          if (groupCols[g] === schema.COL_PIC && String(inheritedVal).indexOf("\n") !== -1) {
+            inheritedVal = String(inheritedVal).split(/\r?\n/)[0].trim();
+          }
+          rowData[cIdx] = inheritedVal;
         }
       }
     }
@@ -1517,7 +1590,14 @@ function onEdit(e) {
       } else {
         // ITEM > 1 continues the preceding STTPP group
         rowData[schema.COL_NO_TAHUN - 1] = (prev && prev.noUrutTahun) ? prev.noUrutTahun : "";
+        if (prev && prev.anchorData) {
+          rowData[schema.COL_NO_BULAN - 1] = prev.anchorData[schema.COL_NO_BULAN - 1];
+        }
         applySttpGroupMetadataInMemory(sheet, row, rowData, schema, false, prev);
+        if (prev && prev.isAlreadyCollapsed && prev.anchorRow < row) {
+          expandCollapsedSttpRowAndAppendTrailingRow_(sheet, prev.anchorRow, row, rowData, schema, schema.COL_KODE || schema.COL_DESKRIPSI);
+          return;
+        }
       }
       modified = true;
     }
@@ -1537,9 +1617,17 @@ function onEdit(e) {
     var curItemNum = mItemK ? parseInt(mItemK[0], 10) : 0;
 
     if (!curItemNum) {
-      if (prevForKode && !prevForKode.isAlreadyCollapsed) {
+      if (prevForKode) {
         rowData[schema.COL_ITEM - 1] = prevForKode.item + 1;
+        rowData[schema.COL_NO_TAHUN - 1] = prevForKode.noUrutTahun || "";
+        if (prevForKode.anchorData) {
+          rowData[schema.COL_NO_BULAN - 1] = prevForKode.anchorData[schema.COL_NO_BULAN - 1];
+        }
         applySttpGroupMetadataInMemory(sheet, row, rowData, schema, false, prevForKode);
+        if (prevForKode.isAlreadyCollapsed && prevForKode.anchorRow < row) {
+          expandCollapsedSttpRowAndAppendTrailingRow_(sheet, prevForKode.anchorRow, row, rowData, schema, schema.COL_QTY);
+          return;
+        }
       } else {
         rowData[schema.COL_ITEM - 1] = 1;
         applySttpGroupMetadataInMemory(sheet, row, rowData, schema, true, prevForKode);
@@ -1551,7 +1639,15 @@ function onEdit(e) {
         return;
       }
     } else {
+      rowData[schema.COL_NO_TAHUN - 1] = (prevForKode && prevForKode.noUrutTahun) ? prevForKode.noUrutTahun : "";
+      if (prevForKode && prevForKode.anchorData) {
+        rowData[schema.COL_NO_BULAN - 1] = prevForKode.anchorData[schema.COL_NO_BULAN - 1];
+      }
       applySttpGroupMetadataInMemory(sheet, row, rowData, schema, false, prevForKode);
+      if (prevForKode && prevForKode.isAlreadyCollapsed && prevForKode.anchorRow < row) {
+        expandCollapsedSttpRowAndAppendTrailingRow_(sheet, prevForKode.anchorRow, row, rowData, schema, schema.COL_QTY);
+        return;
+      }
     }
     modified = true;
   }
@@ -1578,9 +1674,17 @@ function onEdit(e) {
       var itemNumD = mItemD ? parseInt(mItemD[0], 10) : 0;
 
       if (!itemNumD) {
-        if (prevForDesc && !prevForDesc.isAlreadyCollapsed && !rowData[schema.COL_NO_TAHUN - 1]) {
+        if (prevForDesc) {
           rowData[schema.COL_ITEM - 1] = prevForDesc.item + 1;
+          rowData[schema.COL_NO_TAHUN - 1] = prevForDesc.noUrutTahun || "";
+          if (prevForDesc.anchorData) {
+            rowData[schema.COL_NO_BULAN - 1] = prevForDesc.anchorData[schema.COL_NO_BULAN - 1];
+          }
           applySttpGroupMetadataInMemory(sheet, row, rowData, schema, false, prevForDesc);
+          if (prevForDesc.isAlreadyCollapsed && prevForDesc.anchorRow < row) {
+            expandCollapsedSttpRowAndAppendTrailingRow_(sheet, prevForDesc.anchorRow, row, rowData, schema, schema.COL_QTY);
+            return;
+          }
         } else {
           rowData[schema.COL_ITEM - 1] = 1;
           applySttpGroupMetadataInMemory(sheet, row, rowData, schema, true, prevForDesc);
@@ -1592,7 +1696,15 @@ function onEdit(e) {
           return;
         }
       } else {
+        rowData[schema.COL_NO_TAHUN - 1] = (prevForDesc && prevForDesc.noUrutTahun) ? prevForDesc.noUrutTahun : "";
+        if (prevForDesc && prevForDesc.anchorData) {
+          rowData[schema.COL_NO_BULAN - 1] = prevForDesc.anchorData[schema.COL_NO_BULAN - 1];
+        }
         applySttpGroupMetadataInMemory(sheet, row, rowData, schema, false, prevForDesc);
+        if (prevForDesc && prevForDesc.isAlreadyCollapsed && prevForDesc.anchorRow < row) {
+          expandCollapsedSttpRowAndAppendTrailingRow_(sheet, prevForDesc.anchorRow, row, rowData, schema, schema.COL_QTY);
+          return;
+        }
       }
     } else if (!rowData[schema.COL_NO_TAHUN - 1]) {
       applySttpGroupMetadataInMemory(sheet, row, rowData, schema, true, prevForDesc);
