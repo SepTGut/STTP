@@ -44,10 +44,9 @@ function getSttpSheet(ss) {
 
 /**
  * Returns the column mapping for the sheet, dynamically supporting:
- * - Dynamic Schema: Auto-detects columns from Row 1 / Row 2 headers (including presence or absence of Col K "KET")
- * - 21-column Schema (with Col K = KET, Col M = ITEM, Col N = KODE MATERIAL, Col U = FOTO DOKUMENTASI)
- * - 20-column Schema without KET (Col K = PIC, Col L = ITEM, Col M = KODE MATERIAL, Col T = FOTO DOKUMENTASI)
- * - Legacy Schema (before migration, where ITEM / KODE were not yet separate)
+ * - Dynamic Schema: Auto-detects columns from header rows (Rows 1–9), supporting both:
+ *   - New layout with PIC after SATUAN (NO..KET, ITEM, KODE MATERIAL, DESKRIPSI..SATUAN, PIC, KETERANGAN, FOTO)
+ *   - Legacy layouts (PIC before ITEM, with or without Col K "KET", or before ITEM/KODE migration)
  */
 function getSttpColumnSchema(sheet) {
   var legacyFallbackSchema = {
@@ -153,9 +152,12 @@ function getSttpColumnSchema(sheet) {
       var maxFoundCol = Math.max(
         d.COL_FOTO || 0,
         d.COL_KETERANGAN || 0,
+        d.COL_PIC || 0,
         d.COL_SATUAN || 0,
         d.COL_DESKRIPSI || 0
       );
+      var picBeforeItem = Boolean(d.COL_PIC && d.COL_DESKRIPSI && d.COL_PIC < d.COL_DESKRIPSI);
+      var shiftBeforeDesc = picBeforeItem ? 1 : 0;
 
       return {
         isMigrated: isMigrated,
@@ -171,14 +173,14 @@ function getSttpColumnSchema(sheet) {
         COL_TAHUN: d.COL_TAHUN || 9,
         COL_PROYEK: d.COL_PROYEK || 10,
         COL_KET: d.COL_KET || 0, // 0 if Column K was deleted!
-        COL_PIC: d.COL_PIC || (isMigrated ? (hasKet ? 12 : 11) : 12),
-        COL_ITEM: isMigrated ? (d.COL_ITEM || (hasKet ? 13 : 12)) : 0,
-        COL_KODE: isMigrated ? (d.COL_KODE || (hasKet ? 14 : 13)) : 0,
-        COL_DESKRIPSI: d.COL_DESKRIPSI || (isMigrated ? (hasKet ? 15 : 14) : 13),
-        COL_KERETA: d.COL_KERETA || (isMigrated ? (hasKet ? 16 : 15) : 14),
-        COL_QTY: d.COL_QTY || (isMigrated ? (hasKet ? 17 : 16) : 15),
-        COL_TOTAL: d.COL_TOTAL || (isMigrated ? (hasKet ? 18 : 17) : 16),
-        COL_SATUAN: d.COL_SATUAN || (isMigrated ? (hasKet ? 19 : 18) : 17),
+        COL_ITEM: isMigrated ? (d.COL_ITEM || ((hasKet ? 12 : 11) + shiftBeforeDesc)) : 0,
+        COL_KODE: isMigrated ? (d.COL_KODE || ((hasKet ? 13 : 12) + shiftBeforeDesc)) : 0,
+        COL_DESKRIPSI: d.COL_DESKRIPSI || (isMigrated ? ((hasKet ? 14 : 13) + shiftBeforeDesc) : (12 + shiftBeforeDesc)),
+        COL_KERETA: d.COL_KERETA || (isMigrated ? ((hasKet ? 15 : 14) + shiftBeforeDesc) : (13 + shiftBeforeDesc)),
+        COL_QTY: d.COL_QTY || (isMigrated ? ((hasKet ? 16 : 15) + shiftBeforeDesc) : (14 + shiftBeforeDesc)),
+        COL_TOTAL: d.COL_TOTAL || (isMigrated ? ((hasKet ? 17 : 16) + shiftBeforeDesc) : (15 + shiftBeforeDesc)),
+        COL_SATUAN: d.COL_SATUAN || (isMigrated ? ((hasKet ? 18 : 17) + shiftBeforeDesc) : (16 + shiftBeforeDesc)),
+        COL_PIC: d.COL_PIC || (isMigrated ? (hasKet ? 19 : 18) : 17),
         COL_KETERANGAN: d.COL_KETERANGAN || (isMigrated ? (hasKet ? 20 : 19) : 18),
         COL_FOTO: isMigrated ? (d.COL_FOTO || (hasKet ? 21 : 20)) : 0
       };
@@ -314,7 +316,7 @@ function ensureHybridColumnsExist(sheet) {
   }
 
   // Only insert 2 columns if BOTH ITEM and KODE are completely absent and DESKRIPSI is present
-  var insertPos = schema.COL_DESKRIPSI > 0 ? schema.COL_DESKRIPSI : 13;
+  var insertPos = schema.COL_DESKRIPSI > 0 ? schema.COL_DESKRIPSI : 12;
   sheet.insertColumnsBefore(insertPos, 2);
 
   // Set Headers on Row 1 & Row 2 and merge vertically like adjacent columns
@@ -499,6 +501,7 @@ function parseRowIntoMaterialItems(rowArray, schema) {
   var rawQtyCell = rowArray[schema.COL_QTY - 1];
   var rawTotalCell = rowArray[schema.COL_TOTAL - 1];
   var rawSatuanCell = rowArray[schema.COL_SATUAN - 1];
+  var rawPicCell = schema.COL_PIC ? String(rowArray[schema.COL_PIC - 1] || "").trim() : "";
   var rawKetCell = String(rowArray[schema.COL_KETERANGAN - 1] || "").trim();
 
   // Repair anomaly where SATUAN was accidentally typed into TOTAL column (e.g. Row 282 'Pcs\nPcs\n')
@@ -540,6 +543,15 @@ function parseRowIntoMaterialItems(rowArray, schema) {
   var satuanLines = (rawSatuanCell !== null && rawSatuanCell !== undefined && String(rawSatuanCell).trim() !== "")
     ? String(rawSatuanCell).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s !== ""; })
     : [];
+
+  var rawPicLines = rawPicCell
+    ? rawPicCell.split(/\r?\n/).map(function (s) {
+        var t = s.trim();
+        return (t === "-" || t === "—") ? "" : t;
+      })
+    : [];
+  var hasAnyPic = rawPicLines.some(function (s) { return s !== ""; });
+  var picLines = hasAnyPic ? rawPicLines : [];
 
   var splitKet = rawKetCell ? rawKetCell.split(/\r?\n/).map(function (s) { return s.trim(); }) : [];
   while (splitKet.length > 0 && splitKet[splitKet.length - 1] === "") {
@@ -589,6 +601,15 @@ function parseRowIntoMaterialItems(rowArray, schema) {
       finalSatuan = satuanLines[0];
     }
 
+    var finalPic = "";
+    if (picLines.length === itemCount) {
+      finalPic = picLines[i];
+    } else if (picLines.length === 1) {
+      finalPic = picLines[0];
+    } else if (i < picLines.length) {
+      finalPic = picLines[i];
+    }
+
     var finalKet = "";
     if (ketLines.length === itemCount) {
       finalKet = ketLines[i];
@@ -602,6 +623,7 @@ function parseRowIntoMaterialItems(rowArray, schema) {
       kereta: finalKereta,
       qty: finalQty,
       satuan: finalSatuan,
+      pic: finalPic,
       keterangan: finalKet
     });
   }
@@ -642,9 +664,11 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
   var keretas = [];
   var qtys = [];
   var satuans = [];
+  var pics = [];
   var kets = [];
   var hasAnyKode = false;
   var hasAnyKereta = false;
+  var hasAnyPic = false;
   var hasAnyKet = false;
 
   for (var i = 0; i < items.length; i++) {
@@ -667,6 +691,13 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
 
     qtys.push(itm.qty !== undefined && itm.qty !== null && String(itm.qty).trim() !== "" ? String(itm.qty).trim() : "1");
     satuans.push(String(itm.satuan || "Pcs").trim() || "Pcs");
+
+    var pc = (itm.pic !== undefined && itm.pic !== null)
+      ? String(itm.pic).trim()
+      : (schema.COL_PIC && anchorRowData ? String(anchorRowData[schema.COL_PIC - 1] || "").trim() : "");
+    if (pc === "-" || pc === "—") pc = "";
+    if (pc !== "") hasAnyPic = true;
+    pics.push(pc);
 
     var kt = String(itm.keterangan || "").trim();
     if (kt === "-" || kt === "—") kt = "";
@@ -735,6 +766,25 @@ function packItemsIntoMultilineRowData_(anchorRowData, items, rowNum, schema) {
   }
 
   packed[schema.COL_SATUAN - 1] = satuans.join("\n");
+
+  if (schema.COL_PIC) {
+    if (!hasAnyPic) {
+      packed[schema.COL_PIC - 1] = "";
+    } else {
+      var uniqueNonEmptyPic = [];
+      for (var up = 0; up < pics.length; up++) {
+        if (pics[up] && uniqueNonEmptyPic.indexOf(pics[up]) === -1) {
+          uniqueNonEmptyPic.push(pics[up]);
+        }
+      }
+      var allSamePic = (uniqueNonEmptyPic.length === 1) && pics.every(function (val) { return val === uniqueNonEmptyPic[0]; });
+      if (items.length === 1 || allSamePic) {
+        packed[schema.COL_PIC - 1] = uniqueNonEmptyPic[0];
+      } else {
+        packed[schema.COL_PIC - 1] = pics.map(function (val) { return val || "-"; }).join("\n");
+      }
+    }
+  }
 
   if (hasAnyKet) {
     packed[schema.COL_KETERANGAN - 1] = items.length === 1

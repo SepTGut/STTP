@@ -384,7 +384,11 @@ function splitMultilineSttpRowsInMemory_(rawValues, schema) {
       if (schema.COL_KET) {
         newRow[schema.COL_KET - 1] = row[schema.COL_KET - 1] || "STTP";
       }
-      newRow[schema.COL_PIC - 1] = row[schema.COL_PIC - 1];
+      if (schema.COL_PIC) {
+        newRow[schema.COL_PIC - 1] = (itm.pic !== undefined && itm.pic !== "")
+          ? itm.pic
+          : (row[schema.COL_PIC - 1] || "");
+      }
       if (schema.COL_ITEM) newRow[schema.COL_ITEM - 1] = i + 1;
       if (schema.COL_KODE) newRow[schema.COL_KODE - 1] = itm.kode || "";
       newRow[schema.COL_DESKRIPSI - 1] = itm.deskripsiSpesifikasi || "";
@@ -967,7 +971,7 @@ function generateSampleSttpData(optCount, optSheet) {
   }
 
   try {
-    sheet.setActiveRange(sheet.getRange(startWriteRow, schema.COL_ITEM || 13));
+    sheet.setActiveRange(sheet.getRange(startWriteRow, schema.COL_ITEM || 12));
   } catch (e) { }
 
   return {

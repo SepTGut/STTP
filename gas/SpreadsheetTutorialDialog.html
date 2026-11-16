@@ -142,9 +142,9 @@
 
   <div class="content-area">
     <div class="section-card">
-      <h2>1. Struktur Kolom Hybrid (Kolom A s/d T) &amp; Penomoran Otomatis</h2>
+      <h2>1. Struktur Kolom Hybrid (Kolom A s/d U) &amp; Penomoran Otomatis</h2>
       <p>
-        Sheet <b>STTP 2026</b> menggunakan struktur 20 kolom yang menggabungkan penomoran tersegmen STTPP dengan fitur <b>ITEM</b> (Kolom M) dan <b>KODE MATERIAL</b> (Kolom N):
+        Sheet <b>STTP 2026</b> menggunakan struktur kolom yang menggabungkan penomoran tersegmen STTPP dengan fitur <b>ITEM</b> (Kolom L) dan <b>KODE MATERIAL</b> (Kolom M):
       </p>
       <table class="spec-table">
         <thead>
@@ -156,10 +156,10 @@
         </thead>
         <tbody>
           <tr><td><b>C &amp; D</b></td><td>NO URUT TAHUN &amp; BULAN</td><td>Otomatis bertambah (+1) saat Anda mengetik <span class="code-pill">ITEM = 1</span>. <b>No. Urut Bulan</b> otomatis reset ke <span class="code-pill">1</span> saat ganti bulan, dan <b>No. Urut Tahun + Bulan</b> otomatis reset ke <span class="code-pill">001</span> &amp; <span class="code-pill">1</span> saat ganti tahun baru.</td></tr>
-          <tr><td><b>E - L</b></td><td>PEJABAT, TYPE, UNIT, BULAN, TAHUN, PROYEK, KET, PIC</td><td>Kolom Header Dokumen STTPP: selalu bernilai tunggal (<span class="code-pill">REKA</span>, <span class="code-pill">GEN</span>, <span class="code-pill">PPO</span>, Bulan Romawi, Tahun, <span class="code-pill">STTP</span>, PIC) dan tidak pernah multiline.</td></tr>
-          <tr><td><b>M</b></td><td>ITEM</td><td>Ketik <span class="code-pill">1</span> untuk memulai dokumen STTPP baru, atau ketik <span class="code-pill">2, 3...</span> di baris bawahnya untuk menambah item. Saat STTPP berikutnya dimulai, baris-baris item pada STTPP sebelumnya otomatis bergabung menjadi 1 baris multiline (<span class="code-pill">1\n2\n3</span>).</td></tr>
-          <tr><td><b>N</b></td><td>KODE MATERIAL</td><td>Ketik Kode Material (Komat) untuk mengisi otomatis <b>DESKRIPSI BARANG</b> (Kolom O) dan <b>SATUAN</b> (Kolom S) dari <i>DataBase</i> &amp; <i>Log Kedatangan</i>.</td></tr>
-          <tr><td><b>O - T</b></td><td>DESKRIPSI, KERETA, QTY, TOTAL, SATUAN, KETERANGAN</td><td>Detail barang yang diserahkan. Saat digabungkan (auto-collapse), kolom <b>ITEM, KODE MATERIAL, DESKRIPSI, QTY, SATUAN, KETERANGAN</b> tersusun sejajar per baris (<span class="code-pill">Alt+Enter / \n</span>) dalam 1 baris STTPP.</td></tr>
+          <tr><td><b>E - K</b></td><td>PEJABAT, TYPE, UNIT, BULAN, TAHUN, PROYEK, KET</td><td>Kolom Header Dokumen STTPP: selalu bernilai tunggal (<span class="code-pill">REKA</span>, <span class="code-pill">GEN</span>, <span class="code-pill">PPO</span>, Bulan Romawi, Tahun, Proyek, <span class="code-pill">STTP</span>) dan tidak pernah multiline.</td></tr>
+          <tr><td><b>L</b></td><td>ITEM</td><td>Ketik <span class="code-pill">1</span> untuk memulai dokumen STTPP baru, atau ketik <span class="code-pill">2, 3...</span> di baris bawahnya untuk menambah item. Saat STTPP berikutnya dimulai, baris-baris item pada STTPP sebelumnya otomatis bergabung menjadi 1 baris multiline (<span class="code-pill">1\n2\n3</span>).</td></tr>
+          <tr><td><b>M</b></td><td>KODE MATERIAL</td><td>Ketik Kode Material (Komat) untuk mengisi otomatis <b>DESKRIPSI BARANG</b> (Kolom N) dan <b>SATUAN</b> (Kolom R) dari <i>DataBase</i> &amp; <i>Log Kedatangan</i>.</td></tr>
+          <tr><td><b>N - T</b></td><td>DESKRIPSI, KERETA, QTY, TOTAL, SATUAN, PIC, KETERANGAN</td><td>Detail barang yang diserahkan (dengan kolom <b>PIC</b> berada setelah <b>SATUAN</b>). Saat digabungkan (auto-collapse), kolom <b>ITEM, KODE MATERIAL, DESKRIPSI, QTY, SATUAN, KETERANGAN</b> (serta PIC jika berbeda per item) tersusun sejajar per baris (<span class="code-pill">Alt+Enter / \n</span>) dalam 1 baris STTPP.</td></tr>
           <tr><td><b>U</b></td><td>FOTO DOKUMENTASI</td><td>Berisi tautan Google Drive foto dokumentasi barang (1 link per baris) yang diupload dari kamera HP pekerja atau ditempel (<span class="code-pill">Ctrl+V</span>) pada layar cetak.</td></tr>
         </tbody>
       </table>

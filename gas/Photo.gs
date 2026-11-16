@@ -166,7 +166,8 @@ function ensureFotoColumnExists_(sheet) {
   }
 
   try {
-    var targetFotoCol = (schema && schema.COL_KETERANGAN) ? (schema.COL_KETERANGAN + 1) : 21;
+    var lastDataCol = Math.max((schema && schema.COL_KETERANGAN) || 0, (schema && schema.COL_PIC) || 0, (schema && schema.COL_SATUAN) || 0);
+    var targetFotoCol = lastDataCol ? (lastDataCol + 1) : 21;
     if (sheet.getMaxColumns() < targetFotoCol) {
       sheet.insertColumnAfter(sheet.getMaxColumns());
     }

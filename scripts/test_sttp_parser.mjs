@@ -595,6 +595,59 @@ assert.strictEqual(populatedMobileList[0].noUrutTahun, '001');
 assert.strictEqual(populatedMobileList[0].itemCount, 1);
 console.log('✓ Test 20 Passed: getSttpListForMobile filters empty/header/colnum rows and returns valid STTPP choices');
 
+// 21. Test new layout where PIC is moved after SATUAN (cols 12..21: ITEM, KODE, DESKRIPSI, KERETA, QTY, TOTAL, SATUAN, PIC, KETERANGAN, FOTO)
+const mockPicAfterSatuanSheet = {
+  getLastColumn: () => 21,
+  getRange: (startRow, startCol, numRows, numCols) => {
+    const headers = [
+      'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+      'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'KET',
+      'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA', 'QTY', 'TOTAL', 'SATUAN', 'PIC', 'KETERANGAN', 'FOTO DOKUMENTASI'
+    ];
+    const matrix = [];
+    for (let r = 1; r <= numRows; r++) {
+      matrix.push(r === 9 ? headers.slice(startCol - 1, startCol - 1 + numCols) : new Array(numCols).fill(''));
+    }
+    return { getValues: () => matrix };
+  }
+};
+const schemaPicAfterSatuan = sandbox.getSttpColumnSchema(mockPicAfterSatuanSheet);
+assert.strictEqual(schemaPicAfterSatuan.COL_ITEM, 12, 'ITEM shifts to Col 12');
+assert.strictEqual(schemaPicAfterSatuan.COL_KODE, 13, 'KODE shifts to Col 13');
+assert.strictEqual(schemaPicAfterSatuan.COL_DESKRIPSI, 14, 'DESKRIPSI shifts to Col 14');
+assert.strictEqual(schemaPicAfterSatuan.COL_SATUAN, 18, 'SATUAN shifts to Col 18');
+assert.strictEqual(schemaPicAfterSatuan.COL_PIC, 19, 'PIC moves to Col 19 after SATUAN');
+assert.strictEqual(schemaPicAfterSatuan.COL_KETERANGAN, 20, 'KETERANGAN is Col 20');
+assert.strictEqual(schemaPicAfterSatuan.COL_FOTO, 21, 'FOTO stays at Col 21');
+
+const sharedPicRows = [
+  [1, new Date(2026, 10, 16), '800', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 1, '22B58SP83101ASX00', 'Connector Housing', 'TS 1', 2, 2, 'Pcs', 'Aang', 'Catatan 1', ''],
+  [2, new Date(2026, 10, 16), '800', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 2, '', 'Sticker A3', 'TS 1', 1, 1, 'Lbr', 'Aang', 'Catatan 2', '']
+];
+const collapsedSharedPic = sandbox.collapseAndStandardizeSttpRowsInMemory_(sharedPicRows, schemaPicAfterSatuan);
+assert.strictEqual(collapsedSharedPic.collapsedRows.length, 1);
+const sharedPicRow = collapsedSharedPic.collapsedRows[0];
+assert.strictEqual(sharedPicRow[schemaPicAfterSatuan.COL_PIC - 1], 'Aang', 'Shared PIC stays single value');
+const splitSharedPic = sandbox.splitMultilineSttpRowsInMemory_([sharedPicRow], schemaPicAfterSatuan);
+assert.strictEqual(splitSharedPic.expandedRows.length, 2);
+assert.strictEqual(splitSharedPic.expandedRows[0][schemaPicAfterSatuan.COL_PIC - 1], 'Aang');
+assert.strictEqual(splitSharedPic.expandedRows[1][schemaPicAfterSatuan.COL_PIC - 1], 'Aang');
+
+const distinctPicRows = [
+  [1, new Date(2026, 10, 16), '801', 2, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 1, '22B58SP83101ASX00', 'Connector Housing', 'TS 1', 2, 2, 'Pcs', 'Aang', 'Catatan 1', ''],
+  [2, new Date(2026, 10, 16), '801', 2, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 2, '', 'Sticker A3', 'TS 1', 1, 1, 'Lbr', 'Budi', 'Catatan 2', '']
+];
+const collapsedDistinctPic = sandbox.collapseAndStandardizeSttpRowsInMemory_(distinctPicRows, schemaPicAfterSatuan);
+assert.strictEqual(collapsedDistinctPic.collapsedRows.length, 1);
+const distinctPicRow = collapsedDistinctPic.collapsedRows[0];
+assert.strictEqual(distinctPicRow[schemaPicAfterSatuan.COL_PIC - 1], 'Aang\nBudi', 'Distinct PIC values collapse with \\n');
+const splitDistinctPic = sandbox.splitMultilineSttpRowsInMemory_([distinctPicRow], schemaPicAfterSatuan);
+assert.strictEqual(splitDistinctPic.expandedRows.length, 2);
+assert.strictEqual(splitDistinctPic.expandedRows[0][schemaPicAfterSatuan.COL_PIC - 1], 'Aang');
+assert.strictEqual(splitDistinctPic.expandedRows[1][schemaPicAfterSatuan.COL_PIC - 1], 'Budi');
+console.log('✓ Test 21 Passed: PIC after SATUAN schema resolves accurately and handles shared & per-item PIC across collapse/split');
+
+
 
 
 
