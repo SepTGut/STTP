@@ -342,6 +342,29 @@ function doGet(e) {
 // ============================================
 
 /**
+ * Returns true if a sheet row appears to be a table header or sequential column-index row (1, 2, 3...).
+ */
+function isHeaderOrColnumRow_(row, schema) {
+  if (!row || !schema) return false;
+  var cNo = String(row[schema.COL_NO - 1] !== undefined && row[schema.COL_NO - 1] !== null ? row[schema.COL_NO - 1] : "").trim();
+  var cTgl = String(row[schema.COL_TANGGAL - 1] !== undefined && row[schema.COL_TANGGAL - 1] !== null ? row[schema.COL_TANGGAL - 1] : "").trim();
+  var cNoT = String(row[schema.COL_NO_TAHUN - 1] !== undefined && row[schema.COL_NO_TAHUN - 1] !== null ? row[schema.COL_NO_TAHUN - 1] : "").trim();
+  var cDesc = String(row[schema.COL_DESKRIPSI - 1] !== undefined && row[schema.COL_DESKRIPSI - 1] !== null ? row[schema.COL_DESKRIPSI - 1] : "").trim();
+
+  // Detect sequential column-index row (1, 2, 3...)
+  if (cNo === String(schema.COL_NO) && cTgl === String(schema.COL_TANGGAL) && cNoT === String(schema.COL_NO_TAHUN)) {
+    return true;
+  }
+
+  var upperNoT = cNoT.toUpperCase();
+  var upperDesc = cDesc.toUpperCase();
+  if (upperNoT.indexOf("URUT") !== -1 || upperDesc === "DESKRIPSI" || upperDesc.indexOf("DESKRIPSI BARANG") !== -1 || upperDesc.indexOf("NAMA BARANG") !== -1) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Returns the latest STTPP documents (up to 40) for workers to pick on their phones.
  */
 function getSttpListForMobile(k, query) {
@@ -366,6 +389,8 @@ function getSttpListForMobile(k, query) {
 
   for (var r = 0; r < values.length; r++) {
     var row = values[r];
+    if (isHeaderOrColnumRow_(row, schema)) continue;
+
     if (isValidDateObj(row[schema.COL_TANGGAL - 1])) {
       lastDate = row[schema.COL_TANGGAL - 1];
     }
@@ -380,8 +405,9 @@ function getSttpListForMobile(k, query) {
     var rowPhotos = extractPhotoRefsFromRow_(row, schema);
 
     if (rawNoTahun) {
-      var mT = rawNoTahun.match(/\d+/);
-      var normNoT = mT ? String(parseInt(mT[0], 10)).padStart(3, '0') : rawNoTahun;
+      var mT = rawNoTahun.match(/^\d+$/);
+      if (!mT) continue;
+      var normNoT = String(parseInt(mT[0], 10)).padStart(3, '0');
       var yrVal = resolveRowYear_(row, schema, new Date().getFullYear());
       var grpKey = normNoT + "_" + yrVal;
 
@@ -437,6 +463,8 @@ function getSttpListForMobile(k, query) {
   var results = [];
   for (var g = groups.length - 1; g >= 0; g--) {
     var grp = groups[g];
+    if (!grp.items || grp.items.length === 0) continue;
+
     var previewList = [];
     var allItemSearchText = "";
     for (var m = 0; m < grp.items.length; m++) {
@@ -487,6 +515,7 @@ function findSttpAnchorRow_(sheet, schema, targetNoUrutTahun, targetTahun) {
   var fallbackMatch = null;
   for (var r = allValues.length - 1; r >= 0; r--) {
     var row = allValues[r];
+    if (isHeaderOrColnumRow_(row, schema)) continue;
     var rawNoT = String(row[schema.COL_NO_TAHUN - 1] || "").trim();
     if (!rawNoT) continue;
 

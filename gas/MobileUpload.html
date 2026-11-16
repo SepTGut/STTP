@@ -547,9 +547,29 @@
         .withSuccessHandler(function (list) {
           allSttpItems = Array.isArray(list) ? list : [];
           document.getElementById('sttpCountLabel').textContent = allSttpItems.length + ' dokumen';
+
+          if (selectedSttp) {
+            var stillExists = false;
+            for (var sIdx = 0; sIdx < allSttpItems.length; sIdx++) {
+              if (allSttpItems[sIdx].noUrutTahun === selectedSttp.noUrutTahun &&
+                  String(allSttpItems[sIdx].tahun) === String(selectedSttp.tahun)) {
+                stillExists = true;
+                selectedSttp = allSttpItems[sIdx];
+                break;
+              }
+            }
+            if (!stillExists) {
+              selectedSttp = null;
+              var banner = document.getElementById('selectedBanner');
+              banner.className = 'selected-banner';
+              banner.innerHTML = '';
+              updateSubmitButtonState();
+            }
+          }
+
           renderSttpList();
 
-          if (!selectedSttp && INITIAL_NO) {
+          if (!selectedSttp && INITIAL_NO && allSttpItems.length > 0) {
             var targetInt = parseInt(INITIAL_NO, 10);
             for (var i = 0; i < allSttpItems.length; i++) {
               var itemInt = parseInt(allSttpItems[i].noUrutTahun, 10);
@@ -572,7 +592,10 @@
     function renderSttpList() {
       var container = document.getElementById('sttpListContainer');
       if (!allSttpItems.length) {
-        container.innerHTML = '<div class="empty-state">Tidak ditemukan dokumen STTPP yang cocok.</div>';
+        var q = document.getElementById('searchInput').value.trim();
+        container.innerHTML = '<div class="empty-state">' +
+          (q ? 'Tidak ditemukan dokumen STTPP yang cocok.' : 'Belum ada dokumen STTPP aktif di Spreadsheet.') +
+          '</div>';
         return;
       }
 

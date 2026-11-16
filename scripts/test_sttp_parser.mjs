@@ -551,6 +551,51 @@ assert.strictEqual(customHeaderSchema.COL_DESKRIPSI, 14);
 assert.strictEqual(customHeaderSchema.COL_FOTO, 20);
 console.log('✓ Test 19 Passed: getSttpColumnSchema successfully detects headers on Row 8/9 with rows 1-7 for custom title/logo');
 
+// 20. Test getSttpListForMobile returns [] on clean/empty/header-only rows and lists valid STTPP rows at Row 10+
+const header21Row = [
+  'NO', 'TANGGAL', 'NO URUT TAHUN', 'NO URUT BULAN', 'KODE PEJABAT', 'KODE TYPE',
+  'UNIT', 'BULAN', 'TAHUN', 'PROYEK', 'KET', 'PIC',
+  'ITEM', 'KODE MATERIAL', 'DESKRIPSI BARANG', 'KERETA', 'QTY', 'TOTAL', 'SATUAN', 'KETERANGAN', 'FOTO DOKUMENTASI'
+];
+const colnum21Row = Array.from({ length: 21 }, (_, idx) => idx + 1);
+let mobileSheetRows = {
+  8: header21Row.slice(),
+  10: colnum21Row.slice(),
+  11: header21Row.slice(),
+  12: ['', '', '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', '', '', '', '', '', '', '', '', '', ''],
+  13: new Array(21).fill('')
+};
+let mobileLastRow = 13;
+const mockMobileSheet = {
+  getLastColumn: () => 21,
+  getLastRow: () => mobileLastRow,
+  getRange: (startRow, startCol, numRows, numCols) => ({
+    getValues: () => {
+      const out = [];
+      for (let rr = 0; rr < numRows; rr++) {
+        const rowData = mobileSheetRows[startRow + rr] || new Array(21).fill('');
+        out.push(rowData.slice(startCol - 1, startCol - 1 + numCols));
+      }
+      return out;
+    }
+  })
+};
+sandbox.SpreadsheetApp.getActiveSpreadsheet = () => ({
+  getSheetByName: (name) => (name === 'STTP 2026' ? mockMobileSheet : null)
+});
+
+const emptyMobileList = sandbox.getSttpListForMobile('testtoken1234567890', '');
+assert.strictEqual(emptyMobileList.length, 0, 'Clean/header-only/orphan rows must yield 0 mobile choices');
+
+mobileSheetRows[14] = [1, new Date(2026, 10, 16), '001', 1, 'REKA', 'GEN', 'PPO', 'XI', 2026, 'All', 'STTP', 'Aang', 1, '22B58SP83101ASX00', 'Connector Housing', 'TS 1', 2, 2, 'Pcs', '-', ''];
+mobileLastRow = 14;
+const populatedMobileList = sandbox.getSttpListForMobile('testtoken1234567890', '');
+assert.strictEqual(populatedMobileList.length, 1, 'Valid STTPP row at Row 10+ must yield 1 mobile choice');
+assert.strictEqual(populatedMobileList[0].noUrutTahun, '001');
+assert.strictEqual(populatedMobileList[0].itemCount, 1);
+console.log('✓ Test 20 Passed: getSttpListForMobile filters empty/header/colnum rows and returns valid STTPP choices');
+
+
 
 
 
