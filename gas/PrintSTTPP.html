@@ -154,13 +154,14 @@
     .page {
       width: 279.4mm;
       min-height: 196mm;
-      margin: 10px auto 20px auto;
-      padding: 6mm 8mm 8mm 8mm;
+      margin: 12px auto 24px auto;
+      padding: 5mm 6mm;
       background: #ffffff;
       position: relative;
       page-break-after: always;
-      border-radius: 4px;
-      box-shadow: 0 1px 4px rgba(60, 64, 67, 0.15);
+      box-sizing: border-box;
+      border: 1.5px solid #000000;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -168,7 +169,7 @@
 
     @page {
       size: letter landscape;
-      margin: 6mm 8mm;
+      margin: 5mm 6mm;
     }
 
     @media print {
@@ -189,9 +190,10 @@
         min-height: auto !important;
         height: auto !important;
         margin: 0 !important;
-        padding: 0 !important;
-        border: none !important;
+        padding: 4mm 6mm !important;
+        border: 1.5px solid #000000 !important;
         box-shadow: none !important;
+        box-sizing: border-box !important;
         page-break-after: always;
         break-after: page;
         page-break-inside: avoid !important;
@@ -216,6 +218,14 @@
 
       .photo-card img {
         object-fit: contain !important;
+      }
+
+      .sign-table {
+        margin-top: 10px !important;
+      }
+
+      .sign-role {
+        margin-bottom: 44px !important;
       }
     }
 

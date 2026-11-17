@@ -157,6 +157,8 @@ assert.ok(evaluated.includes('initPreviewPage()'), 'Rendered HTML should call in
 assert.ok(evaluated.includes('.photo-grid.count-10'), 'Rendered HTML should include responsive style for up to 10 photos');
 assert.ok(evaluated.includes('object-fit: contain'), 'Rendered HTML should use object-fit: contain to preserve natural aspect ratio without cropping');
 assert.ok(!evaluated.includes('.photo-card img {\n      width: 100%;\n      object-fit: cover;'), 'Rendered HTML must not crop photos with object-fit: cover');
+assert.ok(evaluated.includes('border: 1.5px solid #000000'), 'Rendered HTML should include formal 1.5px solid border on .page container');
+assert.ok(evaluated.includes('border: 1.5px solid #000000 !important;'), 'Rendered HTML should enforce 1.5px solid border on .page during print');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });
