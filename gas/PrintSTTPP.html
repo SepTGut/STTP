@@ -34,7 +34,8 @@
 
     /* Screen-only control bar */
     .toolbar {
-      width: 279.4mm;
+      width: 287mm;
+      max-width: 96vw;
       margin: 14px auto;
       padding: 10px 16px;
       background: #ffffff;
@@ -150,12 +151,13 @@
       color: #202124;
     }
 
-    /* Physical Page Container (Landscape) */
+    /* Physical Page Container (A4 Landscape) */
     .page {
-      width: 279.4mm;
-      min-height: 196mm;
+      width: 287mm;
+      min-height: 200mm;
+      max-width: 96vw;
       margin: 12px auto 24px auto;
-      padding: 5mm 6mm;
+      padding: 5mm;
       background: #ffffff;
       position: relative;
       page-break-after: always;
@@ -168,8 +170,8 @@
     }
 
     @page {
-      size: letter landscape;
-      margin: 5mm 6mm;
+      size: A4 landscape;
+      margin: 5mm;
     }
 
     @media print {
@@ -190,7 +192,7 @@
         min-height: auto !important;
         height: auto !important;
         margin: 0 !important;
-        padding: 4mm 6mm !important;
+        padding: 5mm !important;
         border: 1.5px solid #000000 !important;
         box-shadow: none !important;
         box-sizing: border-box !important;
@@ -704,12 +706,12 @@
       <table class="material">
         <thead>
           <tr>
-            <th style="width: 11mm;">NO</th>
-            <th style="width: 36mm;">KODE MATERIAL</th>
-            <th style="width: 113mm;">DESKRIPSI &amp; SPESIFIKASI</th>
+            <th style="width: 12mm;">NO</th>
+            <th style="width: 38mm;">KODE MATERIAL</th>
+            <th style="width: 122mm;">DESKRIPSI &amp; SPESIFIKASI</th>
             <th style="width: 21mm;">JUMLAH</th>
             <th style="width: 22mm;">SATUAN</th>
-            <th style="width: 60mm;">KETERANGAN</th>
+            <th style="width: 62mm;">KETERANGAN</th>
           </tr>
         </thead>
         <tbody>

@@ -159,6 +159,8 @@ assert.ok(evaluated.includes('object-fit: contain'), 'Rendered HTML should use o
 assert.ok(!evaluated.includes('.photo-card img {\n      width: 100%;\n      object-fit: cover;'), 'Rendered HTML must not crop photos with object-fit: cover');
 assert.ok(evaluated.includes('border: 1.5px solid #000000'), 'Rendered HTML should include formal 1.5px solid border on .page container');
 assert.ok(evaluated.includes('border: 1.5px solid #000000 !important;'), 'Rendered HTML should enforce 1.5px solid border on .page during print');
+assert.ok(evaluated.includes('size: A4 landscape;'), 'Rendered HTML should set print page size to A4 landscape');
+assert.ok(evaluated.includes('margin: 5mm;'), 'Rendered HTML should set all-round margin to 5mm');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });
