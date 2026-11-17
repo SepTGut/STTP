@@ -493,9 +493,13 @@ function expandActiveSttpRow() {
     }
   }
 
-  var rowPhotos = (typeof extractPhotoRefsFromRow_ === "function")
-    ? extractPhotoRefsFromRow_(rowData, schema)
-    : [];
+  var rowPhotos = [];
+  if (typeof extractPhotoRefsFromSheetCell_ === "function") {
+    rowPhotos = extractPhotoRefsFromSheetCell_(sheet, targetRow, schema.COL_FOTO);
+  }
+  if ((!rowPhotos || rowPhotos.length === 0) && typeof extractPhotoRefsFromRow_ === "function") {
+    rowPhotos = extractPhotoRefsFromRow_(rowData, schema);
+  }
 
   var totalCols = schema.TOTAL_COLS;
   var expandedSlice = [];

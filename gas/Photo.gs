@@ -64,13 +64,76 @@ function getPhotoRefDedupKey_(ref) {
   if (!clean) return "";
   var driveId = extractDriveFileId_(clean);
   if (driveId) return "drive:" + driveId;
-  return clean;
+  return clean.toLowerCase();
 }
 
 /**
- * Splits a cell value into clean, deduplicated photo URL references.
+ * Checks if a string in the photo column looks like a Smart Chip label or Drive file name.
  */
-function splitPhotoRefs_(rawCellVal) {
+function isPossibleSmartChipOrFileName_(val) {
+  var s = String(val || "").trim();
+  if (!s || s === "-" || s === "—") return false;
+  if (/^https?:\/\//i.test(s) || /^data:image\//i.test(s)) return false;
+  // Typical image extensions
+  if (/\.(jpe?g|png|webp|gif|bmp|tiff|heic|pdf)$/i.test(s)) return true;
+  // Typical naming patterns from Drive uploads
+  if (/^(STTP|Foto|IMG|DSC|DCIM|_|[0-9]{3,4})/i.test(s)) return true;
+  // Non-empty label up to 120 chars without multiple sentences
+  if (s.length >= 3 && s.length <= 120 && s.indexOf("\n") === -1 && !/[.!?]\s+[A-Z]/.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Searches Google Drive for a file matching a Smart Chip display label or filename.
+ * Searches in "Foto_STTPP" first for performance, then globally in Drive.
+ */
+function findDriveFileByName_(fileName) {
+  if (!fileName || typeof DriveApp === "undefined") return null;
+  var cleanName = String(fileName).trim();
+  if (!cleanName || cleanName === "-" || cleanName === "—") return null;
+  if (/^https?:\/\//i.test(cleanName) || /^drive\.google\.com\//i.test(cleanName)) return null;
+
+  try {
+    // 1. Direct search by exact name in Drive
+    var files = DriveApp.getFilesByName(cleanName);
+    while (files.hasNext()) {
+      var f = files.next();
+      if (!f.isTrashed()) return f;
+    }
+
+    // 2. Search inside "Foto_STTPP" folder
+    try {
+      var folders = DriveApp.getFoldersByName("Foto_STTPP");
+      while (folders.hasNext()) {
+        var rootFld = folders.next();
+        var subFiles = rootFld.searchFiles("title = '" + cleanName.replace(/'/g, "\\'") + "' and trashed = false");
+        if (subFiles.hasNext()) return subFiles.next();
+      }
+    } catch (fldErr) { }
+
+    // 3. Try with common extensions if label has no extension
+    if (!/\.[a-zA-Z0-9]{3,4}$/.test(cleanName)) {
+      var exts = [".jpg", ".png", ".jpeg", ".webp"];
+      for (var e = 0; e < exts.length; e++) {
+        var withExt = DriveApp.getFilesByName(cleanName + exts[e]);
+        while (withExt.hasNext()) {
+          var fe = withExt.next();
+          if (!fe.isTrashed()) return fe;
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log("findDriveFileByName_ note for '" + cleanName + "': " + (err && err.message ? err.message : String(err)));
+  }
+  return null;
+}
+
+/**
+ * Splits a cell value into clean, deduplicated photo URL references or Smart Chip file names.
+ */
+function splitPhotoRefs_(rawCellVal, allowChipsOrFileNames) {
   if (rawCellVal === null || rawCellVal === undefined) return [];
   var rawLines = String(rawCellVal).split(/[\r\n]+/);
   var tokens = [];
@@ -102,14 +165,246 @@ function splitPhotoRefs_(rawCellVal) {
         seen[key] = true;
         refs.push(normalized);
       }
+    } else if (allowChipsOrFileNames && isPossibleSmartChipOrFileName_(line)) {
+      var key = "name:" + line.toLowerCase();
+      if (!seen[key]) {
+        seen[key] = true;
+        refs.push(line);
+      }
     }
   }
   return refs;
 }
 
 /**
+ * Helper to parse Google Sheets API rowData response for Smart Chips (chipRuns)
+ * and rich text hyperlinks (textFormatRuns).
+ */
+function parseSheetsApiCellValues_(rowData, startRow1Based, startCol1Based) {
+  var resultsByRowCol = {};
+  if (!rowData || !Array.isArray(rowData)) return resultsByRowCol;
+
+  for (var ri = 0; ri < rowData.length; ri++) {
+    var rowObj = rowData[ri];
+    if (!rowObj || !rowObj.values) continue;
+    var rowNum = startRow1Based + ri;
+
+    for (var ci = 0; ci < rowObj.values.length; ci++) {
+      var valObj = rowObj.values[ci];
+      if (!valObj) continue;
+      var colNum = startCol1Based + ci;
+      var uris = [];
+
+      // 1. Check chipRuns (Smart Chips)
+      if (valObj.chipRuns && Array.isArray(valObj.chipRuns)) {
+        for (var chi = 0; chi < valObj.chipRuns.length; chi++) {
+          var cr = valObj.chipRuns[chi];
+          if (!cr || !cr.chip) continue;
+          if (cr.chip.richLinkProperties && cr.chip.richLinkProperties.uri) {
+            uris.push(cr.chip.richLinkProperties.uri);
+          } else if (cr.chip.driveProperties && cr.chip.driveProperties.fileId) {
+            uris.push("https://drive.google.com/file/d/" + cr.chip.driveProperties.fileId + "/view");
+          }
+        }
+      }
+
+      // 2. Check textFormatRuns (Hyperlinks)
+      if (valObj.textFormatRuns && Array.isArray(valObj.textFormatRuns)) {
+        for (var tfi = 0; tfi < valObj.textFormatRuns.length; tfi++) {
+          var tfr = valObj.textFormatRuns[tfi];
+          if (tfr && tfr.format && tfr.format.link && tfr.format.link.uri) {
+            var linkUri = tfr.format.link.uri;
+            if (uris.indexOf(linkUri) === -1) {
+              uris.push(linkUri);
+            }
+          }
+        }
+      }
+
+      if (uris.length > 0) {
+        resultsByRowCol[rowNum + ":" + colNum] = uris;
+      }
+    }
+  }
+  return resultsByRowCol;
+}
+
+/**
+ * Extracts smart chip URIs and rich text links from a specific range using Google Sheets API (chipRuns)
+ * with graceful fallback to UrlFetchApp.
+ */
+function extractSmartChipUrisFromRange_(sheet, row, col, numRows, numCols) {
+  if (!sheet || typeof SpreadsheetApp === "undefined") return {};
+  var r = row || 1;
+  var c = col || 1;
+  var nr = numRows || 1;
+  var nc = numCols || 1;
+
+  var resultsByRowCol = {};
+
+  try {
+    var ss = sheet.getParent();
+    var ssId = ss.getId();
+    var sheetName = sheet.getName();
+    var rangeA1 = "'" + sheetName.replace(/'/g, "''") + "'!" +
+      sheet.getRange(r, c, nr, nc).getA1Notation();
+
+    var rowData = null;
+
+    // 1. Try Google Sheets Advanced Service (v4)
+    if (typeof Sheets !== "undefined" && Sheets && Sheets.Spreadsheets && Sheets.Spreadsheets.get) {
+      try {
+        var apiRes = Sheets.Spreadsheets.get(ssId, {
+          ranges: [rangeA1],
+          fields: "sheets(data(rowData(values(userEnteredValue,chipRuns,textFormatRuns))))"
+        });
+        if (apiRes && apiRes.sheets && apiRes.sheets[0] && apiRes.sheets[0].data && apiRes.sheets[0].data[0]) {
+          rowData = apiRes.sheets[0].data[0].rowData;
+        }
+      } catch (sheetsApiErr) {
+        Logger.log("Sheets API Advanced Service note: " + sheetsApiErr.message);
+      }
+    }
+
+    // 2. Fallback to UrlFetchApp with ScriptApp.getOAuthToken()
+    if (!rowData && typeof UrlFetchApp !== "undefined" && typeof ScriptApp !== "undefined") {
+      try {
+        var token = ScriptApp.getOAuthToken();
+        if (token) {
+          var endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + encodeURIComponent(ssId) +
+            "?ranges=" + encodeURIComponent(rangeA1) +
+            "&fields=" + encodeURIComponent("sheets(data(rowData(values(userEnteredValue,chipRuns,textFormatRuns))))");
+          var resp = UrlFetchApp.fetch(endpoint, {
+            method: "get",
+            headers: { Authorization: "Bearer " + token },
+            muteHttpExceptions: true
+          });
+          if (resp && resp.getResponseCode() === 200) {
+            var parsed = JSON.parse(resp.getContentText());
+            if (parsed && parsed.sheets && parsed.sheets[0] && parsed.sheets[0].data && parsed.sheets[0].data[0]) {
+              rowData = parsed.sheets[0].data[0].rowData;
+            }
+          }
+        }
+      } catch (fetchErr) {
+        Logger.log("UrlFetchApp Sheets API note: " + fetchErr.message);
+      }
+    }
+
+    if (rowData) {
+      resultsByRowCol = parseSheetsApiCellValues_(rowData, r, c);
+    }
+  } catch (err) {
+    Logger.log("extractSmartChipUrisFromRange_ error: " + (err && err.message ? err.message : String(err)));
+  }
+
+  return resultsByRowCol;
+}
+
+/**
+ * Batch-extracts photo references (including Smart Chips, rich text hyperlinks, and Drive file lookups)
+ * from sheet rows in Column U (FOTO DOKUMENTASI) and Column T (KETERANGAN).
+ */
+function extractPhotoRefsFromSheetRows_(sheet, sheetRowNumbers, schema) {
+  if (!sheet || !sheetRowNumbers || !sheetRowNumbers.length || !schema || typeof SpreadsheetApp === "undefined") {
+    return [];
+  }
+  var allRefs = [];
+  var seen = {};
+
+  function addRef(r) {
+    if (!r) return;
+    var norm = String(r).trim();
+    if (/^drive\.google\.com\//i.test(norm)) norm = "https://" + norm;
+    var k = getPhotoRefDedupKey_(norm);
+    if (k && !seen[k]) {
+      seen[k] = true;
+      allRefs.push(norm);
+    }
+  }
+
+  var minRow = Math.min.apply(null, sheetRowNumbers);
+  var maxRow = Math.max.apply(null, sheetRowNumbers);
+  var numRows = maxRow - minRow + 1;
+
+  var targetCols = [];
+  if (schema.COL_FOTO) targetCols.push(schema.COL_FOTO);
+  if (schema.COL_KETERANGAN && targetCols.indexOf(schema.COL_KETERANGAN) === -1) {
+    targetCols.push(schema.COL_KETERANGAN);
+  }
+
+  for (var c = 0; c < targetCols.length; c++) {
+    var colNum = targetCols[c];
+
+    // 0. Plain getValues check (fastest, covers standard cells and test mocks)
+    try {
+      var valRange = sheet.getRange(minRow, colNum, numRows, 1);
+      if (valRange && typeof valRange.getValues === "function") {
+        var rawVals = valRange.getValues();
+        for (var vi = 0; vi < rawVals.length; vi++) {
+          var rowAct = minRow + vi;
+          if (sheetRowNumbers.indexOf(rowAct) === -1) continue;
+          var pRefs = splitPhotoRefs_(rawVals[vi][0], colNum === schema.COL_FOTO);
+          for (var pi = 0; pi < pRefs.length; pi++) {
+            addRef(pRefs[pi]);
+          }
+        }
+      }
+    } catch (vErr) { }
+
+    // 1. RichTextValues extraction (fast native call)
+    try {
+      var rtRange = sheet.getRange(minRow, colNum, numRows, 1);
+      if (rtRange && typeof rtRange.getRichTextValues === "function") {
+        var rtValues = rtRange.getRichTextValues();
+        for (var ri = 0; ri < rtValues.length; ri++) {
+          var rowActual = minRow + ri;
+          if (sheetRowNumbers.indexOf(rowActual) === -1) continue;
+          var rt = rtValues[ri][0];
+          if (!rt) continue;
+          var mainLink = rt.getLinkUrl();
+          if (mainLink) addRef(mainLink);
+          var runs = rt.getRuns();
+          if (runs && runs.length) {
+            for (var rui = 0; rui < runs.length; rui++) {
+              var runLink = runs[rui].getLinkUrl();
+              if (runLink) addRef(runLink);
+            }
+          }
+        }
+      }
+    } catch (rtErr) { }
+
+    // 2. Sheets API (chipRuns & textFormatRuns)
+    try {
+      var chipMap = extractSmartChipUrisFromRange_(sheet, minRow, colNum, numRows, 1);
+      for (var rj = 0; rj < sheetRowNumbers.length; rj++) {
+        var rNum = sheetRowNumbers[rj];
+        var key = rNum + ":" + colNum;
+        if (chipMap && chipMap[key]) {
+          for (var u = 0; u < chipMap[key].length; u++) {
+            addRef(chipMap[key][u]);
+          }
+        }
+      }
+    } catch (chipErr) { }
+  }
+
+  return allRefs;
+}
+
+/**
+ * Extracts photo references from a single spreadsheet cell (including Smart Chips).
+ */
+function extractPhotoRefsFromSheetCell_(sheet, rowNum, colNum) {
+  if (!sheet || !rowNum || !colNum || typeof SpreadsheetApp === "undefined") return [];
+  var dummySchema = { COL_FOTO: colNum };
+  return extractPhotoRefsFromSheetRows_(sheet, [rowNum], dummySchema);
+}
+
+/**
  * Collects all photo references from a row:
- * - Primary: Column U (schema.COL_FOTO)
+ * - Primary: Column U (schema.COL_FOTO) - supports URLs and Smart Chip labels
  * - Secondary fallback: Any URL-only lines pasted into Column T (schema.COL_KETERANGAN)
  */
 function extractPhotoRefsFromRow_(rowArray, schema) {
@@ -129,7 +424,7 @@ function extractPhotoRefsFromRow_(rowArray, schema) {
   }
 
   if (schema.COL_FOTO && rowArray.length >= schema.COL_FOTO) {
-    addRefs(splitPhotoRefs_(rowArray[schema.COL_FOTO - 1]));
+    addRefs(splitPhotoRefs_(rowArray[schema.COL_FOTO - 1], true));
   }
 
   if (schema.COL_KETERANGAN && rowArray.length >= schema.COL_KETERANGAN) {
@@ -139,7 +434,7 @@ function extractPhotoRefsFromRow_(rowArray, schema) {
       for (var j = 0; j < ketLines.length; j++) {
         var line = ketLines[j].trim();
         if (isPhotoUrlLine_(line)) {
-          addRefs(splitPhotoRefs_(line));
+          addRefs(splitPhotoRefs_(line, false));
         }
       }
     }
@@ -149,24 +444,43 @@ function extractPhotoRefsFromRow_(rowArray, schema) {
 }
 
 /**
- * Merges and deduplicates photo references across multiple rows of an STTPP group.
+ * Merges and deduplicates photo references across multiple rows of an STTPP group,
+ * inspecting both in-memory row data and live spreadsheet cells (for Smart Chips & RichText).
  */
-function mergePhotoRefsFromRows_(rowsArray, schema) {
+function mergePhotoRefsFromRows_(rowsArray, schema, optSheet, optSheetRowNumbers) {
   if (!rowsArray || !rowsArray.length || !schema) return [];
   var allRefs = [];
   var seen = {};
 
+  function addRef(ref) {
+    if (!ref) return;
+    var key = getPhotoRefDedupKey_(ref);
+    if (key && !seen[key]) {
+      seen[key] = true;
+      allRefs.push(ref);
+    }
+  }
+
+  // 1. First pass: extract from in-memory row data
   for (var r = 0; r < rowsArray.length; r++) {
     var rowRefs = extractPhotoRefsFromRow_(rowsArray[r], schema);
     for (var i = 0; i < rowRefs.length; i++) {
-      var ref = rowRefs[i];
-      var key = getPhotoRefDedupKey_(ref);
-      if (key && !seen[key]) {
-        seen[key] = true;
-        allRefs.push(ref);
-      }
+      addRef(rowRefs[i]);
     }
   }
+
+  // 2. Second pass: inspect live sheet cells for Smart Chips if sheet & row numbers are provided
+  if (optSheet && optSheetRowNumbers && optSheetRowNumbers.length > 0 && typeof SpreadsheetApp !== "undefined") {
+    try {
+      var sheetRefs = extractPhotoRefsFromSheetRows_(optSheet, optSheetRowNumbers, schema);
+      for (var s = 0; s < sheetRefs.length; s++) {
+        addRef(sheetRefs[s]);
+      }
+    } catch (shErr) {
+      Logger.log("mergePhotoRefsFromRows_ sheet inspection note: " + shErr.message);
+    }
+  }
+
   return allRefs;
 }
 
@@ -858,6 +1172,12 @@ function resolvePhotosForPrint_(refs, maxCount) {
     }
 
     var fileId = extractDriveFileId_(ref);
+    if (!fileId && !/^https?:\/\//i.test(ref) && typeof DriveApp !== "undefined") {
+      var foundFile = findDriveFileByName_(ref);
+      if (foundFile) {
+        fileId = foundFile.getId();
+      }
+    }
     if (fileId) {
       var cacheKey = "STTPP_PHOTO_B64_" + fileId;
       if (cache) {

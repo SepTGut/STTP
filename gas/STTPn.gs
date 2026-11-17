@@ -1177,9 +1177,13 @@ function expandCollapsedSttpRowAndAppendTrailingRow_(sheet, collapsedRowNum, tra
   var items = parseRowIntoMaterialItems(collapsedRowData, schema);
   if (!items || items.length <= 1) return false;
 
-  var rowPhotos = (typeof extractPhotoRefsFromRow_ === "function")
-    ? extractPhotoRefsFromRow_(collapsedRowData, schema)
-    : [];
+  var rowPhotos = [];
+  if (typeof extractPhotoRefsFromSheetCell_ === "function") {
+    rowPhotos = extractPhotoRefsFromSheetCell_(sheet, collapsedRowNum, schema.COL_FOTO);
+  }
+  if ((!rowPhotos || rowPhotos.length === 0) && typeof extractPhotoRefsFromRow_ === "function") {
+    rowPhotos = extractPhotoRefsFromRow_(collapsedRowData, schema);
+  }
 
   var expandedSlice = [];
   for (var i = 0; i < items.length; i++) {
@@ -1948,7 +1952,7 @@ function printSttpM() {
     return;
   }
 
-  var payload = buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear || latestYear);
+  var payload = buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear || latestYear, sheet);
   if (!payload || payload.materialList.length === 0) {
     ui.alert('Tidak ditemukan item barang untuk STTPP: "' + targetQuery + '".');
     return;
@@ -1962,7 +1966,7 @@ function printSttpM() {
  * and constructs the PrintSTTPP template data payload.
  * When multiple years share the same NO URUT TAHUN (e.g. 001 in 2026 and 2027), prefers `preferredYear` or the latest matching year.
  */
-function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear) {
+function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredYear, optSheet) {
   var qClean = String(targetQuery || "").trim().toLowerCase();
   // Extract leading number if user typed "598", "004", or "598.04/REKA/..."
   var leadMatch = qClean.match(/^0*(\d+)/);
@@ -2086,8 +2090,16 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredY
     }
   } catch (e) { }
 
+  var resolvedSheet = optSheet;
+  if (!resolvedSheet && typeof SpreadsheetApp !== "undefined") {
+    try {
+      var ss = SpreadsheetApp.getActiveSpreadsheet();
+      if (ss) resolvedSheet = getSttpSheet(ss);
+    } catch (e) { }
+  }
+
   var allPhotoRefs = (typeof mergePhotoRefsFromRows_ === 'function')
-    ? mergePhotoRefsFromRows_(matchedRowsData, schema)
+    ? mergePhotoRefsFromRows_(matchedRowsData, schema, resolvedSheet, matchedSheetRows)
     : [];
   var resolvedPhotos = (typeof resolvePhotosForPrint_ === 'function')
     ? resolvePhotosForPrint_(allPhotoRefs, 10)

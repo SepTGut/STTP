@@ -843,6 +843,93 @@ assert.strictEqual(capturedTemplateVars.initialTahun, '2026');
 assert.ok(capturedModalTitle.includes('Upload'), 'Modal dialog title should be shown');
 console.log('✓ Test 23 Passed: resolveActiveRowSttpForUpload_ & openSheetPhotoUploadDialog pre-select active row STTPP in sheet modal');
 
+// 24. Test Smart Chip resolution: chipRuns API parsing, RichText fallback, and filename preservation
+// 24a: splitPhotoRefs_ preserves Smart Chip filenames in COL_FOTO while ignoring non-URL text in COL_KETERANGAN
+const chipRefsInFotoCol = sandbox.splitPhotoRefs_('STTPP_598_1.jpg, Foto_Dokumentasi_Kipas.png', true);
+assert.strictEqual(chipRefsInFotoCol.length, 2, 'Should preserve both smart chip file names in COL_FOTO');
+assert.strictEqual(chipRefsInFotoCol[0], 'STTPP_598_1.jpg');
+assert.strictEqual(chipRefsInFotoCol[1], 'Foto_Dokumentasi_Kipas.png');
+
+const mixedColU = sandbox.splitPhotoRefs_('STTPP_598_1.jpg, https://drive.google.com/file/d/1NJZ6D9KuPiaEpC8qey1fn2rrZivHnNLl/view', true);
+assert.strictEqual(mixedColU.length, 2, 'Should preserve both filename chip and direct Drive URL');
+
+const ketNoteOnly = sandbox.splitPhotoRefs_('Surplus gudang proyek kereta', false);
+assert.strictEqual(ketNoteOnly.length, 0, 'Plain text notes in KETERANGAN must not be parsed as photos when allowChips is false');
+
+// 24b: parseSheetsApiCellValues_ extracts smart chip richLinkProperties.uri and textFormatRuns links
+const mockApiRowData = [
+  {
+    values: [
+      {
+        userEnteredValue: { stringValue: 'STTPP_598_1.jpg' },
+        chipRuns: [
+          {
+            startIndex: 0,
+            chip: {
+              richLinkProperties: {
+                uri: 'https://drive.google.com/file/d/1NJZ6D9KuPiaEpC8qey1fn2rrZivHnNLlMGurpGX87yk/view'
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    values: [
+      {
+        userEnteredValue: { stringValue: 'Foto2.jpg' },
+        chipRuns: [
+          {
+            startIndex: 0,
+            chip: {
+              driveProperties: {
+                fileId: '1PhotoDrivePropId999999999999'
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+];
+
+const parsedChips = sandbox.parseSheetsApiCellValues_(mockApiRowData, 10, 21);
+assert.strictEqual(
+  parsedChips['10:21'][0],
+  'https://drive.google.com/file/d/1NJZ6D9KuPiaEpC8qey1fn2rrZivHnNLlMGurpGX87yk/view',
+  'Row 10 Col 21 smart chip richLinkProperties.uri should be extracted'
+);
+assert.strictEqual(
+  parsedChips['11:21'][0],
+  'https://drive.google.com/file/d/1PhotoDrivePropId999999999999/view',
+  'Row 11 Col 21 driveProperties.fileId should be converted to full view URL'
+);
+
+// 24c: extractPhotoRefsFromSheetRows_ extracts RichText links & Smart Chips from mock sheet
+const mockSmartChipSheet = {
+  getName: () => 'STTP 2026',
+  getParent: () => ({ getId: () => 'mockSpreadsheetId123' }),
+  getRange: (startR, startC, numR, numC) => ({
+    getA1Notation: () => `U${startR}:U${startR + numR - 1}`,
+    getValues: () => Array.from({ length: numR }, () => ['STTPP_598_1.jpg']),
+    getRichTextValues: () => [
+      [{
+        getLinkUrl: () => 'https://drive.google.com/file/d/1RichTextSmartChip0001/view',
+        getRuns: () => []
+      }]
+    ]
+  })
+};
+
+const extractedSheetChipRefs = sandbox.extractPhotoRefsFromSheetRows_(mockSmartChipSheet, [10], { COL_FOTO: 21, COL_KETERANGAN: 20 });
+assert.ok(
+  extractedSheetChipRefs.some(ref => ref.includes('1RichTextSmartChip0001')),
+  'extractPhotoRefsFromSheetRows_ must extract RichText Smart Chip link'
+);
+
+console.log('✓ Test 24 Passed: Smart Chip extraction resolves chipRuns, richLinkProperties, and RichText links');
+
 
 
 
