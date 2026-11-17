@@ -155,6 +155,8 @@ assert.ok(evaluated.includes('id="printPhotoGrid"'), 'Rendered HTML should conta
 assert.ok(evaluated.includes('598.04/REKA/STTP/PPO/XI/2026'), 'Rendered HTML should include formatted STTPP number');
 assert.ok(evaluated.includes('initPreviewPage()'), 'Rendered HTML should call initPreviewPage without auto-print');
 assert.ok(evaluated.includes('.photo-grid.count-10'), 'Rendered HTML should include responsive style for up to 10 photos');
+assert.ok(evaluated.includes('object-fit: contain'), 'Rendered HTML should use object-fit: contain to preserve natural aspect ratio without cropping');
+assert.ok(!evaluated.includes('.photo-card img {\n      width: 100%;\n      object-fit: cover;'), 'Rendered HTML must not crop photos with object-fit: cover');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });

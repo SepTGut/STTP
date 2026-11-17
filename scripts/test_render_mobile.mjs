@@ -128,6 +128,7 @@ const mockScriptStub = `<script>
 
 rendered = rendered.replace('</head>', mockScriptStub + '\n</head>');
 assert.ok(rendered.includes('Kamera Dokumentasi STTPP'), 'Mobile upload page should contain title');
+assert.ok(rendered.includes('.thumb-card img {\n      width: 100%;\n      height: 100%;\n      object-fit: contain;'), 'Thumbnails should use object-fit: contain without cropping');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });

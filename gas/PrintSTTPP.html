@@ -208,6 +208,15 @@
         border-bottom: none !important;
         background: transparent !important;
       }
+
+      .photo-card {
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+      }
+
+      .photo-card img {
+        object-fit: contain !important;
+      }
     }
 
     /* Top Header Section (Left: Logo & Company, Right: Document Metadata) */
@@ -381,45 +390,66 @@
       overflow: hidden;
       border-radius: 2px;
       background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .photo-card img {
+      max-width: 100%;
+      max-height: 100%;
       width: 100%;
-      object-fit: cover;
+      height: 100%;
+      object-fit: contain;
+      object-position: center;
       display: block;
     }
 
-    /* Auto-adjust layout & image heights for up to 10 photos */
+    /* Auto-adjust layout & container heights for up to 10 photos (preserve natural aspect ratio, resize without cropping) */
     .photo-grid.count-1 {
       grid-template-columns: 1fr;
     }
-    .photo-grid.count-1 .photo-card img {
+    .photo-grid.count-1 .photo-card {
       height: 38mm;
+    }
+    .photo-grid.count-1 .photo-card img {
+      max-height: 38mm;
     }
 
     .photo-grid.count-2 {
       grid-template-columns: repeat(2, 1fr);
     }
-    .photo-grid.count-2 .photo-card img {
+    .photo-grid.count-2 .photo-card {
       height: 32mm;
+    }
+    .photo-grid.count-2 .photo-card img {
+      max-height: 32mm;
     }
 
     .photo-grid.count-3,
     .photo-grid.count-4 {
       grid-template-columns: repeat(2, 1fr);
     }
+    .photo-grid.count-3 .photo-card,
+    .photo-grid.count-4 .photo-card {
+      height: 24mm;
+    }
     .photo-grid.count-3 .photo-card img,
     .photo-grid.count-4 .photo-card img {
-      height: 24mm;
+      max-height: 24mm;
     }
 
     .photo-grid.count-5,
     .photo-grid.count-6 {
       grid-template-columns: repeat(3, 1fr);
     }
+    .photo-grid.count-5 .photo-card {
+      height: 18mm;
+    }
     .photo-grid.count-5 .photo-card img,
     .photo-grid.count-6 .photo-card img {
-      height: 18mm;
+      max-height: 18mm;
     }
 
     .photo-grid.count-7,
@@ -428,11 +458,17 @@
     .photo-grid.count-10 {
       grid-template-columns: repeat(3, 1fr);
     }
+    .photo-grid.count-7 .photo-card,
+    .photo-grid.count-8 .photo-card,
+    .photo-grid.count-9 .photo-card,
+    .photo-grid.count-10 .photo-card {
+      height: 14mm;
+    }
     .photo-grid.count-7 .photo-card img,
     .photo-grid.count-8 .photo-card img,
     .photo-grid.count-9 .photo-card img,
     .photo-grid.count-10 .photo-card img {
-      height: 14mm;
+      max-height: 14mm;
     }
 
     .photo-remove-btn {
