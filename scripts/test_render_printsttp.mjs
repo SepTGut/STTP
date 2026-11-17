@@ -161,6 +161,8 @@ assert.ok(evaluated.includes('border: 1.5px solid #000000'), 'Rendered HTML shou
 assert.ok(evaluated.includes('border: 1.5px solid #000000 !important;'), 'Rendered HTML should enforce 1.5px solid border on .page during print');
 assert.ok(evaluated.includes('size: A4 landscape;'), 'Rendered HTML should set print page size to A4 landscape');
 assert.ok(evaluated.includes('margin: 5mm;'), 'Rendered HTML should set all-round margin to 5mm');
+assert.ok(evaluated.includes('style="width: 44%;"'), 'Rendered HTML should use responsive percentage column widths');
+assert.ok(evaluated.includes('max-width: 100% !important;'), 'Rendered HTML should enforce max-width: 100% on table to stay strictly inside boundaries');
 
 const scratchDir = path.join(rootDir, 'scratch');
 fs.mkdirSync(scratchDir, { recursive: true });

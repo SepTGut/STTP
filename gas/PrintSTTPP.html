@@ -344,33 +344,37 @@
 
     /* Material Table */
     .material {
-      width: 100%;
+      width: 100% !important;
+      max-width: 100% !important;
       border-collapse: collapse;
       table-layout: fixed;
       border: 1px solid #000000;
+      box-sizing: border-box;
     }
 
     .material th {
       border: 1px solid #000000;
       font-size: 11.5px;
       font-weight: 700;
-      padding: 6px 5px;
+      padding: 6px 4px;
       text-align: center;
       vertical-align: middle;
       color: #000000;
       background: #ffffff;
+      box-sizing: border-box;
     }
 
     .material td {
       border: 1px solid #000000;
       font-size: 11.5px;
       font-weight: 700;
-      padding: 3px 6px;
+      padding: 3px 4px;
       height: 22.5px;
       vertical-align: middle;
       overflow-wrap: anywhere;
       word-break: break-word;
       color: #000000;
+      box-sizing: border-box;
     }
 
     .center {
@@ -653,7 +657,7 @@
   ?>
 
   <div class="page">
-    <div>
+    <div style="width: 100%; box-sizing: border-box;">
       <!-- Top Header: Company Identity (Left) + STTPP Document Info (Right) -->
       <table class="top-header-table">
         <tr>
@@ -706,12 +710,12 @@
       <table class="material">
         <thead>
           <tr>
-            <th style="width: 12mm;">NO</th>
-            <th style="width: 38mm;">KODE MATERIAL</th>
-            <th style="width: 122mm;">DESKRIPSI &amp; SPESIFIKASI</th>
-            <th style="width: 21mm;">JUMLAH</th>
-            <th style="width: 22mm;">SATUAN</th>
-            <th style="width: 62mm;">KETERANGAN</th>
+            <th style="width: 4.5%;">NO</th>
+            <th style="width: 13.5%;">KODE MATERIAL</th>
+            <th style="width: 44%;">DESKRIPSI &amp; SPESIFIKASI</th>
+            <th style="width: 7.5%;">JUMLAH</th>
+            <th style="width: 8%;">SATUAN</th>
+            <th style="width: 22.5%;">KETERANGAN</th>
           </tr>
         </thead>
         <tbody>
