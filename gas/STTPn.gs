@@ -1890,10 +1890,10 @@ function printSttpM() {
     }
   }
 
-  var schema = (typeof ensureFotoColumnExists_ === "function")
-    ? ensureFotoColumnExists_(sheet)
-    : getSttpColumnSchema(sheet);
-  repairColASequentialNumbers(sheet);
+  var schema = getSttpColumnSchema(sheet);
+  if (!schema.COL_FOTO && typeof ensureFotoColumnExists_ === "function") {
+    schema = ensureFotoColumnExists_(sheet);
+  }
   var lastRow = sheet.getLastRow();
   if (lastRow < STTP_START_ROW) {
     ui.alert('Belum ada data STTPP pada sheet "' + sheet.getName() + '".');
@@ -1913,10 +1913,14 @@ function printSttpM() {
     if (selectedNoTahun) {
       preferredYear = resolveRowYear_(activeRowArr, schema, 0);
     } else {
-      var prevActive = getPreviousActiveSttpRow(sheet, activeRow + 1, schema);
-      if (prevActive && prevActive.noUrutTahun) {
-        selectedNoTahun = prevActive.noUrutTahun;
-        preferredYear = resolveRowYear_(prevActive.anchorData, schema, 0);
+      for (var prevIdx = activeRow - STTP_START_ROW - 1; prevIdx >= 0; prevIdx--) {
+        var prevArr = allRows[prevIdx];
+        var prevNo = prevArr ? String(prevArr[schema.COL_NO_TAHUN - 1] || "").trim() : "";
+        if (prevNo) {
+          selectedNoTahun = prevNo;
+          preferredYear = resolveRowYear_(prevArr, schema, 0);
+          break;
+        }
       }
     }
   }
@@ -2069,10 +2073,17 @@ function buildSttpPrintPayloadFromRows_(allRows, schema, targetQuery, preferredY
     ? String(headerMeta.proyek).trim()
     : "All";
 
-  // Attempt to auto-resolve No. SJN from Log Kedatangan if any material Kode matches
+  // Attempt to auto-resolve No. SJN from Log Kedatangan only when at least one material has a Kode
   var resolvedSjn = "";
   try {
-    if (typeof getAllLogKedatanganRows === 'function') {
+    var hasAnyKode = false;
+    for (var mk = 0; mk < materialList.length; mk++) {
+      if (materialList[mk].kode && String(materialList[mk].kode).trim()) {
+        hasAnyKode = true;
+        break;
+      }
+    }
+    if (hasAnyKode && typeof getAllLogKedatanganRows === 'function') {
       var logRows = getAllLogKedatanganRows();
       if (logRows && logRows.length > 0) {
         for (var k = 0; k < materialList.length; k++) {

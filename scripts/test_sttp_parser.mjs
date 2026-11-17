@@ -923,12 +923,68 @@ const mockSmartChipSheet = {
 };
 
 const extractedSheetChipRefs = sandbox.extractPhotoRefsFromSheetRows_(mockSmartChipSheet, [10], { COL_FOTO: 21, COL_KETERANGAN: 20 });
+assert.strictEqual(extractedSheetChipRefs.length, 1, 'extractPhotoRefsFromSheetRows_ must return only the resolved URL and never duplicate raw chip filename');
 assert.ok(
-  extractedSheetChipRefs.some(ref => ref.includes('1RichTextSmartChip0001')),
+  extractedSheetChipRefs[0].includes('1RichTextSmartChip0001'),
   'extractPhotoRefsFromSheetRows_ must extract RichText Smart Chip link'
 );
 
-console.log('✓ Test 24 Passed: Smart Chip extraction resolves chipRuns, richLinkProperties, and RichText links');
+// 24d: mergePhotoRefsFromRows_ with Smart Chip cell + optSheet returns 1 URL (never both label & URL)
+const chipRowsArray = [new Array(21).fill('')];
+chipRowsArray[0][20] = 'STTPP_598_1.jpg';
+const mergedChipRefs = sandbox.mergePhotoRefsFromRows_(chipRowsArray, { COL_FOTO: 21, COL_KETERANGAN: 20 }, mockSmartChipSheet, [10]);
+assert.strictEqual(mergedChipRefs.length, 1, 'mergePhotoRefsFromRows_ must return exactly 1 resolved Drive URL, not label + URL');
+assert.strictEqual(mergedChipRefs[0], 'https://drive.google.com/file/d/1RichTextSmartChip0001/view');
+
+// 24e: resolvePhotosForPrint_ deduplicates multiple refs resolving to the same Drive fileId
+const prevDriveApp = sandbox.DriveApp;
+const prevCacheService = sandbox.CacheService;
+const prevBase64Encode = sandbox.Utilities.base64Encode;
+const mockDriveFile = {
+  getId: () => '1RichTextSmartChip0001',
+  getName: () => 'STTPP_598_1.jpg',
+  isTrashed: () => false,
+  getSize: () => 1024,
+  getBlob: () => ({
+    getContentType: () => 'image/jpeg',
+    getBytes: () => [1, 2, 3]
+  })
+};
+sandbox.DriveApp = {
+  getFileById: (id) => mockDriveFile,
+  getFilesByName: (name) => {
+    let yielded = false;
+    return {
+      hasNext: () => !yielded && name === 'STTPP_598_1.jpg',
+      next: () => { yielded = true; return mockDriveFile; }
+    };
+  },
+  getFoldersByName: () => ({ hasNext: () => false })
+};
+const memCache = {};
+sandbox.CacheService = {
+  getScriptCache: () => ({
+    get: (k) => memCache[k] || null,
+    put: (k, v) => { memCache[k] = v; },
+    getAll: (keys) => Object.fromEntries(keys.map(k => [k, memCache[k] || null])),
+    putAll: (obj) => Object.assign(memCache, obj)
+  })
+};
+sandbox.Utilities.base64Encode = () => 'AAAA';
+
+const dedupedResolved = sandbox.resolvePhotosForPrint_([
+  'STTPP_598_1.jpg',
+  'https://drive.google.com/file/d/1RichTextSmartChip0001/view',
+  'https://drive.google.com/open?id=1RichTextSmartChip0001'
+], 10);
+assert.strictEqual(dedupedResolved.length, 1, 'resolvePhotosForPrint_ must deduplicate by resolved Drive fileId and image src');
+assert.strictEqual(dedupedResolved[0].src, 'data:image/jpeg;base64,AAAA');
+
+sandbox.DriveApp = prevDriveApp;
+sandbox.CacheService = prevCacheService;
+sandbox.Utilities.base64Encode = prevBase64Encode;
+
+console.log('✓ Test 24 Passed: Smart Chip extraction resolves chipRuns, richLinkProperties, and RichText links without duplication');
 
 
 

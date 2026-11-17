@@ -86,44 +86,94 @@ function isPossibleSmartChipOrFileName_(val) {
 }
 
 /**
+ * Fast non-cryptographic hash for short cache keys.
+ */
+function shortHash_(str) {
+  var s = String(str || "");
+  var h = 5381;
+  for (var i = 0; i < s.length; i++) {
+    h = ((h << 5) + h) + s.charCodeAt(i);
+    h = h & h;
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
  * Searches Google Drive for a file matching a Smart Chip display label or filename.
- * Searches in "Foto_STTPP" first for performance, then globally in Drive.
+ * Uses CacheService first, then searches "Foto_STTPP" and Drive.
  */
 function findDriveFileByName_(fileName) {
-  if (!fileName || typeof DriveApp === "undefined") return null;
+  if (!fileName) return null;
   var cleanName = String(fileName).trim();
   if (!cleanName || cleanName === "-" || cleanName === "—") return null;
   if (/^https?:\/\//i.test(cleanName) || /^drive\.google\.com\//i.test(cleanName)) return null;
 
+  var cache = null;
+  var cacheKey = "STTPP_FNAME_ID_" + shortHash_(cleanName.toLowerCase());
   try {
+    if (typeof CacheService !== "undefined") {
+      cache = CacheService.getScriptCache();
+      var cachedId = cache ? cache.get(cacheKey) : null;
+      if (cachedId) {
+        return {
+          getId: function () { return cachedId; },
+          getName: function () { return cleanName; }
+        };
+      }
+    }
+  } catch (ce) { }
+
+  if (typeof DriveApp === "undefined") return null;
+
+  try {
+    var found = null;
+
     // 1. Direct search by exact name in Drive
     var files = DriveApp.getFilesByName(cleanName);
     while (files.hasNext()) {
       var f = files.next();
-      if (!f.isTrashed()) return f;
+      if (!f.isTrashed()) {
+        found = f;
+        break;
+      }
     }
 
-    // 2. Search inside "Foto_STTPP" folder
-    try {
-      var folders = DriveApp.getFoldersByName("Foto_STTPP");
-      while (folders.hasNext()) {
-        var rootFld = folders.next();
-        var subFiles = rootFld.searchFiles("title = '" + cleanName.replace(/'/g, "\\'") + "' and trashed = false");
-        if (subFiles.hasNext()) return subFiles.next();
-      }
-    } catch (fldErr) { }
+    // 2. Search inside "Foto_STTPP" folder if not found yet
+    if (!found) {
+      try {
+        var folders = DriveApp.getFoldersByName("Foto_STTPP");
+        while (folders.hasNext() && !found) {
+          var rootFld = folders.next();
+          var subFiles = rootFld.searchFiles("title = '" + cleanName.replace(/'/g, "\\'") + "' and trashed = false");
+          if (subFiles.hasNext()) {
+            found = subFiles.next();
+            break;
+          }
+        }
+      } catch (fldErr) { }
+    }
 
     // 3. Try with common extensions if label has no extension
-    if (!/\.[a-zA-Z0-9]{3,4}$/.test(cleanName)) {
+    if (!found && !/\.[a-zA-Z0-9]{3,4}$/.test(cleanName)) {
       var exts = [".jpg", ".png", ".jpeg", ".webp"];
-      for (var e = 0; e < exts.length; e++) {
+      for (var e = 0; e < exts.length && !found; e++) {
         var withExt = DriveApp.getFilesByName(cleanName + exts[e]);
         while (withExt.hasNext()) {
           var fe = withExt.next();
-          if (!fe.isTrashed()) return fe;
+          if (!fe.isTrashed()) {
+            found = fe;
+            break;
+          }
         }
       }
     }
+
+    if (found && cache) {
+      try {
+        cache.put(cacheKey, found.getId(), 21600);
+      } catch (putErr) { }
+    }
+    return found;
   } catch (err) {
     Logger.log("findDriveFileByName_ note for '" + cleanName + "': " + (err && err.message ? err.message : String(err)));
   }
@@ -302,13 +352,17 @@ function extractSmartChipUrisFromRange_(sheet, row, col, numRows, numCols) {
 }
 
 /**
- * Batch-extracts photo references (including Smart Chips, rich text hyperlinks, and Drive file lookups)
- * from sheet rows in Column U (FOTO DOKUMENTASI) and Column T (KETERANGAN).
+ * Batch-extracts photo references (including Smart Chips & rich text hyperlinks)
+ * from sheet rows strictly in Column U (FOTO DOKUMENTASI).
+ * Skips RichText & Sheets API calls for cells that already contain direct URLs or are empty.
  */
 function extractPhotoRefsFromSheetRows_(sheet, sheetRowNumbers, schema) {
   if (!sheet || !sheetRowNumbers || !sheetRowNumbers.length || !schema || typeof SpreadsheetApp === "undefined") {
     return [];
   }
+  var colNum = schema.COL_FOTO;
+  if (!colNum) return [];
+
   var allRefs = [];
   var seen = {};
 
@@ -327,68 +381,141 @@ function extractPhotoRefsFromSheetRows_(sheet, sheetRowNumbers, schema) {
   var maxRow = Math.max.apply(null, sheetRowNumbers);
   var numRows = maxRow - minRow + 1;
 
-  var targetCols = [];
-  if (schema.COL_FOTO) targetCols.push(schema.COL_FOTO);
-  if (schema.COL_KETERANGAN && targetCols.indexOf(schema.COL_KETERANGAN) === -1) {
-    targetCols.push(schema.COL_KETERANGAN);
-  }
+  var rawTextByRow = {};
+  var hasGetValues = false;
+  var rowsNeedingChipLookup = [];
 
-  for (var c = 0; c < targetCols.length; c++) {
-    var colNum = targetCols[c];
+  // 0. Plain getValues check: extract ONLY direct URLs/IDs, identify non-empty rows needing chip lookup
+  try {
+    var valRange = sheet.getRange(minRow, colNum, numRows, 1);
+    if (valRange && typeof valRange.getValues === "function") {
+      hasGetValues = true;
+      var rawVals = valRange.getValues();
+      for (var vi = 0; vi < rawVals.length; vi++) {
+        var rowAct = minRow + vi;
+        if (sheetRowNumbers.indexOf(rowAct) === -1) continue;
+        var cellText = (rawVals[vi][0] === null || rawVals[vi][0] === undefined) ? "" : String(rawVals[vi][0]).trim();
+        rawTextByRow[rowAct] = cellText;
+        if (!cellText || cellText === "-" || cellText === "—") continue;
 
-    // 0. Plain getValues check (fastest, covers standard cells and test mocks)
-    try {
-      var valRange = sheet.getRange(minRow, colNum, numRows, 1);
-      if (valRange && typeof valRange.getValues === "function") {
-        var rawVals = valRange.getValues();
-        for (var vi = 0; vi < rawVals.length; vi++) {
-          var rowAct = minRow + vi;
-          if (sheetRowNumbers.indexOf(rowAct) === -1) continue;
-          var pRefs = splitPhotoRefs_(rawVals[vi][0], colNum === schema.COL_FOTO);
-          for (var pi = 0; pi < pRefs.length; pi++) {
-            addRef(pRefs[pi]);
-          }
+        var directRefs = splitPhotoRefs_(cellText, false);
+        for (var pi = 0; pi < directRefs.length; pi++) {
+          addRef(directRefs[pi]);
+        }
+
+        var allPossible = splitPhotoRefs_(cellText, true);
+        if (directRefs.length === 0 || allPossible.length > directRefs.length) {
+          rowsNeedingChipLookup.push(rowAct);
         }
       }
-    } catch (vErr) { }
+    }
+  } catch (vErr) { }
 
-    // 1. RichTextValues extraction (fast native call)
-    try {
-      var rtRange = sheet.getRange(minRow, colNum, numRows, 1);
-      if (rtRange && typeof rtRange.getRichTextValues === "function") {
-        var rtValues = rtRange.getRichTextValues();
-        for (var ri = 0; ri < rtValues.length; ri++) {
-          var rowActual = minRow + ri;
-          if (sheetRowNumbers.indexOf(rowActual) === -1) continue;
-          var rt = rtValues[ri][0];
-          if (!rt) continue;
-          var mainLink = rt.getLinkUrl();
-          if (mainLink) addRef(mainLink);
-          var runs = rt.getRuns();
-          if (runs && runs.length) {
-            for (var rui = 0; rui < runs.length; rui++) {
-              var runLink = runs[rui].getLinkUrl();
-              if (runLink) addRef(runLink);
+  if (!hasGetValues) {
+    rowsNeedingChipLookup = sheetRowNumbers.slice();
+  }
+
+  if (rowsNeedingChipLookup.length === 0) {
+    return allRefs;
+  }
+
+  var uMin = Math.min.apply(null, rowsNeedingChipLookup);
+  var uMax = Math.max.apply(null, rowsNeedingChipLookup);
+  var uNum = uMax - uMin + 1;
+  var resolvedViaRichText = {};
+
+  // 1. RichTextValues extraction (fast native call, only for rows needing chip/link lookup)
+  try {
+    var rtRange = sheet.getRange(uMin, colNum, uNum, 1);
+    if (rtRange && typeof rtRange.getRichTextValues === "function") {
+      var rtValues = rtRange.getRichTextValues();
+      for (var ri = 0; ri < rtValues.length; ri++) {
+        var rowActual = uMin + ri;
+        if (rowsNeedingChipLookup.indexOf(rowActual) === -1) continue;
+        var rt = rtValues[ri][0];
+        if (!rt) continue;
+        var foundLinkInRt = false;
+        var mainLink = rt.getLinkUrl();
+        if (mainLink) {
+          addRef(mainLink);
+          foundLinkInRt = true;
+        }
+        var runs = rt.getRuns();
+        if (runs && runs.length) {
+          for (var rui = 0; rui < runs.length; rui++) {
+            var runLink = runs[rui].getLinkUrl();
+            if (runLink) {
+              addRef(runLink);
+              foundLinkInRt = true;
             }
           }
         }
-      }
-    } catch (rtErr) { }
-
-    // 2. Sheets API (chipRuns & textFormatRuns)
-    try {
-      var chipMap = extractSmartChipUrisFromRange_(sheet, minRow, colNum, numRows, 1);
-      for (var rj = 0; rj < sheetRowNumbers.length; rj++) {
-        var rNum = sheetRowNumbers[rj];
-        var key = rNum + ":" + colNum;
-        if (chipMap && chipMap[key]) {
-          for (var u = 0; u < chipMap[key].length; u++) {
-            addRef(chipMap[key][u]);
-          }
+        if (foundLinkInRt) {
+          resolvedViaRichText[rowActual] = true;
         }
       }
-    } catch (chipErr) { }
+    }
+  } catch (rtErr) { }
+
+  var stillUnresolvedRows = [];
+  for (var ur = 0; ur < rowsNeedingChipLookup.length; ur++) {
+    var candidateRow = rowsNeedingChipLookup[ur];
+    if (!resolvedViaRichText[candidateRow]) {
+      if (!hasGetValues || (rawTextByRow[candidateRow] && rawTextByRow[candidateRow] !== "-" && rawTextByRow[candidateRow] !== "—")) {
+        stillUnresolvedRows.push(candidateRow);
+      }
+    }
   }
+
+  if (stillUnresolvedRows.length === 0) {
+    return allRefs;
+  }
+
+  // 2. Sheets API (chipRuns & textFormatRuns) with ScriptCache acceleration
+  try {
+    var sMin = Math.min.apply(null, stillUnresolvedRows);
+    var sMax = Math.max.apply(null, stillUnresolvedRows);
+    var sNum = sMax - sMin + 1;
+
+    var chipMap = null;
+    var cache = null;
+    var chipCacheKey = "";
+    try {
+      var ssId = sheet.getParent().getId();
+      if (ssId && typeof CacheService !== "undefined") {
+        cache = CacheService.getScriptCache();
+        var sigParts = [];
+        for (var sp = 0; sp < stillUnresolvedRows.length; sp++) {
+          var sRow = stillUnresolvedRows[sp];
+          sigParts.push(sRow + ":" + (rawTextByRow[sRow] || ""));
+        }
+        chipCacheKey = "STTPP_CHIP_" + shortHash_(ssId + "|" + sheet.getName() + "|" + colNum + "|" + sMin + "|" + sNum + "|" + sigParts.join("|"));
+        var cachedJson = cache ? cache.get(chipCacheKey) : null;
+        if (cachedJson) {
+          chipMap = JSON.parse(cachedJson);
+        }
+      }
+    } catch (cErr) { }
+
+    if (!chipMap) {
+      chipMap = extractSmartChipUrisFromRange_(sheet, sMin, colNum, sNum, 1);
+      if (chipMap && cache && chipCacheKey && Object.keys(chipMap).length > 0) {
+        try {
+          cache.put(chipCacheKey, JSON.stringify(chipMap), 21600);
+        } catch (putErr) { }
+      }
+    }
+
+    for (var rj = 0; rj < stillUnresolvedRows.length; rj++) {
+      var rNum = stillUnresolvedRows[rj];
+      var key = rNum + ":" + colNum;
+      if (chipMap && chipMap[key]) {
+        for (var u = 0; u < chipMap[key].length; u++) {
+          addRef(chipMap[key][u]);
+        }
+      }
+    }
+  } catch (chipErr) { }
 
   return allRefs;
 }
@@ -444,8 +571,9 @@ function extractPhotoRefsFromRow_(rowArray, schema) {
 }
 
 /**
- * Merges and deduplicates photo references across multiple rows of an STTPP group,
- * inspecting both in-memory row data and live spreadsheet cells (for Smart Chips & RichText).
+ * Merges and deduplicates photo references across multiple rows of an STTPP group.
+ * When live sheet & row numbers are passed, resolves Smart Chips via Sheets API / RichText
+ * instead of pushing raw chip display labels alongside their Drive URLs.
  */
 function mergePhotoRefsFromRows_(rowsArray, schema, optSheet, optSheetRowNumbers) {
   if (!rowsArray || !rowsArray.length || !schema) return [];
@@ -461,23 +589,90 @@ function mergePhotoRefsFromRows_(rowsArray, schema, optSheet, optSheetRowNumbers
     }
   }
 
-  // 1. First pass: extract from in-memory row data
+  // If no live sheet inspection context is provided, use pure in-memory extraction
+  if (!optSheet || !optSheetRowNumbers || optSheetRowNumbers.length === 0 || typeof SpreadsheetApp === "undefined") {
+    for (var r = 0; r < rowsArray.length; r++) {
+      var rowRefs = extractPhotoRefsFromRow_(rowsArray[r], schema);
+      for (var i = 0; i < rowRefs.length; i++) {
+        addRef(rowRefs[i]);
+      }
+    }
+    return allRefs;
+  }
+
+  // Live sheet inspection mode: collect direct URLs first, flag unresolved chip rows
+  var rowsWithUnresolvedChips = [];
+  var unresolvedFallbackTokens = [];
+
   for (var r = 0; r < rowsArray.length; r++) {
-    var rowRefs = extractPhotoRefsFromRow_(rowsArray[r], schema);
-    for (var i = 0; i < rowRefs.length; i++) {
-      addRef(rowRefs[i]);
+    var row = rowsArray[r];
+    if (!row) continue;
+
+    // 1. Direct URLs & Drive IDs from COL_FOTO (allowChipsOrFileNames = false)
+    var rawFotoCell = (schema.COL_FOTO && row.length >= schema.COL_FOTO) ? row[schema.COL_FOTO - 1] : "";
+    var rawFotoStr = (rawFotoCell === null || rawFotoCell === undefined) ? "" : String(rawFotoCell).trim();
+    var directFotoRefs = splitPhotoRefs_(rawFotoStr, false);
+    for (var d = 0; d < directFotoRefs.length; d++) {
+      addRef(directFotoRefs[d]);
+    }
+
+    // 2. Check for URL-only lines in COL_KETERANGAN
+    if (schema.COL_KETERANGAN && row.length >= schema.COL_KETERANGAN) {
+      var ketVal = String(row[schema.COL_KETERANGAN - 1] || "");
+      if (ketVal) {
+        var ketLines = ketVal.split(/\r?\n/);
+        for (var j = 0; j < ketLines.length; j++) {
+          var line = ketLines[j].trim();
+          if (isPhotoUrlLine_(line)) {
+            var kRefs = splitPhotoRefs_(line, false);
+            for (var kp = 0; kp < kRefs.length; kp++) {
+              addRef(kRefs[kp]);
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Identify non-URL tokens (e.g. Smart Chip display labels) in COL_FOTO
+    if (rawFotoStr && rawFotoStr !== "-" && rawFotoStr !== "—") {
+      var allFotoTokens = splitPhotoRefs_(rawFotoStr, true);
+      var directSet = {};
+      for (var ds = 0; ds < directFotoRefs.length; ds++) {
+        directSet[getPhotoRefDedupKey_(directFotoRefs[ds])] = true;
+      }
+      var hasUnresolved = (directFotoRefs.length === 0);
+      for (var t = 0; t < allFotoTokens.length; t++) {
+        var tok = allFotoTokens[t];
+        if (!directSet[getPhotoRefDedupKey_(tok)]) {
+          hasUnresolved = true;
+          unresolvedFallbackTokens.push(tok);
+        }
+      }
+      if (hasUnresolved && optSheetRowNumbers[r]) {
+        rowsWithUnresolvedChips.push(optSheetRowNumbers[r]);
+      }
     }
   }
 
-  // 2. Second pass: inspect live sheet cells for Smart Chips if sheet & row numbers are provided
-  if (optSheet && optSheetRowNumbers && optSheetRowNumbers.length > 0 && typeof SpreadsheetApp !== "undefined") {
+  // 4. Only query live sheet cells if any row has an unresolved Smart Chip / non-URL label
+  if (rowsWithUnresolvedChips.length > 0) {
+    var sheetResolvedRefs = [];
     try {
-      var sheetRefs = extractPhotoRefsFromSheetRows_(optSheet, optSheetRowNumbers, schema);
-      for (var s = 0; s < sheetRefs.length; s++) {
-        addRef(sheetRefs[s]);
-      }
+      sheetResolvedRefs = extractPhotoRefsFromSheetRows_(optSheet, rowsWithUnresolvedChips, schema);
     } catch (shErr) {
       Logger.log("mergePhotoRefsFromRows_ sheet inspection note: " + shErr.message);
+    }
+
+    if (sheetResolvedRefs && sheetResolvedRefs.length > 0) {
+      for (var s = 0; s < sheetResolvedRefs.length; s++) {
+        addRef(sheetResolvedRefs[s]);
+      }
+      // Do NOT push unresolvedFallbackTokens because Smart Chip URIs already resolved them!
+    } else {
+      // Fallback to raw filename lookup only when Sheets API & RichText returned nothing
+      for (var fb = 0; fb < unresolvedFallbackTokens.length; fb++) {
+        addRef(unresolvedFallbackTokens[fb]);
+      }
     }
   }
 
@@ -1146,93 +1341,142 @@ function uploadSttpPhotos(k, payload) {
 }
 
 /**
+ * Reads a cached base64 photo data URL from ScriptCache (supporting chunked entries).
+ */
+function getCachedPhotoDataUrl_(cache, cacheKey) {
+  if (!cache || !cacheKey) return "";
+  try {
+    var metaVal = cache.get(cacheKey);
+    if (!metaVal) return "";
+    if (metaVal.indexOf("CHUNKED:") === 0) {
+      var count = parseInt(metaVal.split(":")[1], 10);
+      if (!count || count < 1 || count > 4) return "";
+      var chunkKeys = [];
+      for (var c = 0; c < count; c++) {
+        chunkKeys.push(cacheKey + "_c" + c);
+      }
+      var chunksMap = (typeof cache.getAll === "function") ? cache.getAll(chunkKeys) : null;
+      var parts = [];
+      for (var k = 0; k < chunkKeys.length; k++) {
+        var part = chunksMap ? chunksMap[chunkKeys[k]] : cache.get(chunkKeys[k]);
+        if (!part) return "";
+        parts.push(part);
+      }
+      return parts.join("");
+    }
+    return metaVal;
+  } catch (e) {
+    return "";
+  }
+}
+
+/**
+ * Writes a base64 photo data URL to ScriptCache, using up to 4 chunks (<= 360,000 chars / ~270KB)
+ * so larger mobile photos load instantaneously on repeat prints.
+ */
+function putCachedPhotoDataUrl_(cache, cacheKey, dataUrl) {
+  if (!cache || !cacheKey || !dataUrl) return;
+  try {
+    if (dataUrl.length < 90000) {
+      cache.put(cacheKey, dataUrl, 21600);
+      return;
+    }
+    if (dataUrl.length <= 360000) {
+      var chunkSize = 90000;
+      var chunkCount = Math.ceil(dataUrl.length / chunkSize);
+      var map = {};
+      map[cacheKey] = "CHUNKED:" + chunkCount;
+      for (var c = 0; c < chunkCount; c++) {
+        map[cacheKey + "_c" + c] = dataUrl.substring(c * chunkSize, (c + 1) * chunkSize);
+      }
+      if (typeof cache.putAll === "function") {
+        cache.putAll(map, 21600);
+      } else {
+        for (var mk in map) {
+          if (map.hasOwnProperty(mk)) cache.put(mk, map[mk], 21600);
+        }
+      }
+    }
+  } catch (e) { }
+}
+
+/**
  * Resolves up to `maxCount` photo URLs/Drive links into base64 data URLs (or thumbnail URLs)
  * so PrintSTTPP.html renders them reliably without third-party cookie / Drive permission issues.
+ * Deduplicates strictly by resolved Drive fileId and image src.
  */
 function resolvePhotosForPrint_(refs, maxCount) {
   if (!refs || !refs.length) return [];
   var limit = maxCount || STTPP_MAX_PRINT_PHOTOS;
   var resolved = [];
+  var seenFileIds = {};
+  var seenSrc = {};
   var cache = null;
   try {
-    cache = CacheService.getScriptCache();
+    if (typeof CacheService !== "undefined") {
+      cache = CacheService.getScriptCache();
+    }
   } catch (e) { }
+
+  function pushResolved(srcVal, driveUrlVal, nameVal) {
+    if (!srcVal || seenSrc[srcVal]) return;
+    seenSrc[srcVal] = true;
+    resolved.push({
+      src: srcVal,
+      driveUrl: driveUrlVal || "",
+      name: nameVal || ("Foto " + (resolved.length + 1))
+    });
+  }
 
   for (var i = 0; i < refs.length && resolved.length < limit; i++) {
     var ref = String(refs[i] || "").trim();
     if (!ref) continue;
 
     if (/^data:image\//i.test(ref)) {
-      resolved.push({
-        src: ref,
-        driveUrl: "",
-        name: "Foto " + (resolved.length + 1)
-      });
+      pushResolved(ref, "", "Foto " + (resolved.length + 1));
       continue;
     }
 
     var fileId = extractDriveFileId_(ref);
-    if (!fileId && !/^https?:\/\//i.test(ref) && typeof DriveApp !== "undefined") {
+    if (!fileId && !/^https?:\/\//i.test(ref)) {
       var foundFile = findDriveFileByName_(ref);
       if (foundFile) {
         fileId = foundFile.getId();
       }
     }
+
     if (fileId) {
+      if (seenFileIds[fileId]) continue;
+      seenFileIds[fileId] = true;
+
       var cacheKey = "STTPP_PHOTO_B64_" + fileId;
-      if (cache) {
-        try {
-          var cachedDataUrl = cache.get(cacheKey);
-          if (cachedDataUrl) {
-            resolved.push({
-              src: cachedDataUrl,
-              driveUrl: ref,
-              name: "Foto " + (resolved.length + 1)
-            });
-            continue;
-          }
-        } catch (ce) { }
+      var cachedDataUrl = getCachedPhotoDataUrl_(cache, cacheKey);
+      if (cachedDataUrl) {
+        pushResolved(cachedDataUrl, ref, "Foto " + (resolved.length + 1));
+        continue;
       }
 
+      var thumbFallbackUrl = "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w1200";
       try {
         var file = DriveApp.getFileById(fileId);
         var size = file.getSize();
+        var fName = file.getName() || ("Foto " + (resolved.length + 1));
         if (size <= 4 * 1024 * 1024) {
           var blob = file.getBlob();
           var mime = blob.getContentType() || "image/jpeg";
           var b64 = Utilities.base64Encode(blob.getBytes());
           var dataUrl = "data:" + mime + ";base64," + b64;
-          if (cache && dataUrl.length < 95000) {
-            try {
-              cache.put(cacheKey, dataUrl, 21600);
-            } catch (putErr) { }
-          }
-          resolved.push({
-            src: dataUrl,
-            driveUrl: ref,
-            name: file.getName() || ("Foto " + (resolved.length + 1))
-          });
+          putCachedPhotoDataUrl_(cache, cacheKey, dataUrl);
+          pushResolved(dataUrl, ref, fName);
         } else {
-          resolved.push({
-            src: "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w1200",
-            driveUrl: ref,
-            name: file.getName() || ("Foto " + (resolved.length + 1))
-          });
+          pushResolved(thumbFallbackUrl, ref, fName);
         }
       } catch (driveErr) {
         Logger.log("resolvePhotosForPrint_ Drive read note (" + fileId + "): " + driveErr.message);
-        resolved.push({
-          src: "https://drive.google.com/thumbnail?id=" + fileId + "&sz=w1200",
-          driveUrl: ref,
-          name: "Foto " + (resolved.length + 1)
-        });
+        pushResolved(thumbFallbackUrl, ref, "Foto " + (resolved.length + 1));
       }
     } else if (/^https?:\/\//i.test(ref)) {
-      resolved.push({
-        src: ref,
-        driveUrl: ref,
-        name: "Foto " + (resolved.length + 1)
-      });
+      pushResolved(ref, ref, "Foto " + (resolved.length + 1));
     }
   }
 
