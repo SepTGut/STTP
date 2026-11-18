@@ -154,10 +154,12 @@
     /* Physical Page Container (A4 Landscape) */
     .page {
       width: 287mm;
+      height: 200mm;
       min-height: 200mm;
+      max-height: 200mm;
       max-width: 96vw;
       margin: 12px auto 24px auto;
-      padding: 5mm;
+      padding: 3.5mm 0 2.5mm 0;
       background: #ffffff;
       position: relative;
       page-break-after: always;
@@ -180,6 +182,8 @@
         background: #ffffff !important;
         margin: 0 !important;
         padding: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
       }
 
       .toolbar,
@@ -189,13 +193,18 @@
 
       .page {
         width: 100% !important;
-        min-height: auto !important;
-        height: auto !important;
+        max-width: 100% !important;
+        height: 197mm !important;
+        min-height: 197mm !important;
+        max-height: 197mm !important;
         margin: 0 !important;
-        padding: 5mm !important;
+        padding: 3mm 0 2mm 0 !important;
         border: 1.5px solid #000000 !important;
         box-shadow: none !important;
         box-sizing: border-box !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
         page-break-after: always;
         break-after: page;
         page-break-inside: avoid !important;
@@ -223,11 +232,13 @@
       }
 
       .sign-table {
-        margin-top: 10px !important;
+        margin-top: auto !important;
+        margin-bottom: 0 !important;
+        padding: 0 4mm !important;
       }
 
       .sign-role {
-        margin-bottom: 44px !important;
+        margin-bottom: 40px !important;
       }
     }
 
@@ -245,7 +256,7 @@
 
     .company-block {
       width: 66%;
-      padding-left: 2px;
+      padding-left: 4mm;
     }
 
     .logo-wrap {
@@ -275,6 +286,7 @@
 
     .meta-block {
       width: 34%;
+      padding-right: 4mm;
     }
 
     .meta-table {
@@ -348,7 +360,10 @@
       max-width: 100% !important;
       border-collapse: collapse;
       table-layout: fixed;
-      border: 1px solid #000000;
+      border-top: 1px solid #000000;
+      border-bottom: 1px solid #000000;
+      border-left: none;
+      border-right: none;
       box-sizing: border-box;
     }
 
@@ -559,13 +574,16 @@
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
-      margin-top: 16px;
+      margin-top: auto;
+      margin-bottom: 0;
+      padding: 0 4mm;
+      box-sizing: border-box;
     }
 
     .sign-table td {
       width: 33.333%;
       text-align: center;
-      vertical-align: top;
+      vertical-align: bottom;
       padding: 0 8px;
     }
 
@@ -573,7 +591,7 @@
       font-size: 11.5px;
       font-weight: 700;
       color: #000000;
-      margin-bottom: 52px;
+      margin-bottom: 42px;
     }
 
     .sign-dots {
