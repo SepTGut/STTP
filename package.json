@@ -9,8 +9,10 @@
     "gas:watch": "npx @google/clasp push --watch",
     "gas:open": "npx @google/clasp open",
     "seal": "node scripts/seal_integrity.mjs",
-    "test:render": "node scripts/test_render_printsttp.mjs",
-    "test:parser": "node scripts/test_sttp_parser.mjs"
+    "test": "npm run test:parser && npm run test:render && npm run test:mobile",
+    "test:parser": "node tests/test_sttp_parser.mjs",
+    "test:render": "node tests/test_render_printsttp.mjs",
+    "test:mobile": "node tests/test_render_mobile.mjs"
   },
   "author": "Setyo Guntur Samudro",
   "license": "PROPRIETARY"

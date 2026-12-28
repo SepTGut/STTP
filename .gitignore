@@ -20,3 +20,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
+# Local agent & graphify artifacts
+graphify-out/
+.graphify_uncached.txt
+.agents/
+

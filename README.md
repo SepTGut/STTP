@@ -20,10 +20,11 @@
 - [Arsitektur Sistem](#arsitektur-sistem)
 - [Struktur Repositori](#struktur-repositori)
 - [Fitur Utama](#fitur-utama)
-- [Struktur Database Spreadsheet (Kolom A-T)](#struktur-database-spreadsheet-kolom-a-t)
+- [Struktur Database Spreadsheet (Kolom A-U)](#struktur-database-spreadsheet-kolom-a-u)
 - [Aturan Penomoran Otomatis No. STTPP](#aturan-penomoran-otomatis-no-sttpp)
 - [Modul Backend Google Apps Script](#modul-backend-google-apps-script)
 - [Panduan Penggunaan & Deployment Clasp](#panduan-penggunaan--deployment-clasp)
+- [Dokumentasi Terkait](#dokumentasi-terkait)
 
 ---
 
@@ -34,7 +35,7 @@ Sistem ini dibangun di atas **Google Apps Script (V8)** yang terhubung langsung 
 ```mermaid
 flowchart TD
     subgraph Sheets["📊 Ekosistem Google Sheets"]
-        STTP["📋 Sheet: STTP 2026<br/>(Kolom A–T, Baris 4+)"]
+        STTP["📋 Sheet: STTP 2026<br/>(Kolom A–U, Baris 4+)"]
         DB["🗄️ Sheet: DataBase<br/>(IMPORTRANGE Katalog Master)"]
         Log["📥 Sheet: Log Kedatangan<br/>(IMPORTRANGE Kedatangan Log 2026)"]
     end
@@ -70,26 +71,44 @@ flowchart TD
 
 ```text
 STTP/
+├── docs/                                # Dokumentasi Arsitektur & Aset Referensi
+│   ├── assets/                          # Tangkapan Layar Referensi Struktur Spreadsheet
+│   │   ├── database_tab_screenshot.png
+│   │   ├── spreadsheet_screenshot.png
+│   │   ├── spreadsheet_screenshot_right.png
+│   │   └── spreadsheet_screenshot_far_right.png
+│   └── FLOW_DIAGRAM.md                  # 12 Diagram Alur Arsitektur & Pipeline Sistem (Mermaid)
 ├── gas/                                 # Backend Google Apps Script & Modal HTML (Clasp rootDir: "gas")
 │   ├── About.gs                         # Proteksi Segel Digital Kriptografis SHA-256
 │   ├── AboutDialog.html                 # Dialog Informasi Pengembang & Instansi
+│   ├── ClearData.gs                     # Utilitas Reset Data & Foto Drive (Khusus Editor GAS)
 │   ├── Code.gs                          # Menu Kustom, IMPORTRANGE DataBase/Log Kedatangan, & Logo
+│   ├── DummyData.gs                     # Generator Data Uji/Presentasi Umum (Khusus Editor GAS)
 │   ├── FixFormat.gs                     # Migrasi Kolom ITEM/KODE MATERIAL, Pemecah Multiline & Fix Format
 │   ├── MasterSTTPP.html                 # Dialog Pengaturan Format Nomor STTPP
-│   ├── PrintSTTPP.html                  # Template Cetak Resmi STTPP (Landscape, 15 Baris/Halaman)
+│   ├── MobileQrDialog.html              # Dialog Link & QR Code Kamera HP Pekerja
+│   ├── MobileUpload.html                # Web App & Modal Upload Foto Dokumentasi (Kamera/Drag-Drop/Paste)
+│   ├── Photo.gs                         # Engine Upload Foto Drive, Token Web App & Ekstraksi Smart Chip
+│   ├── PrintSTTPP.html                  # Template Cetak Resmi STTPP (A4 Landscape, 15 Baris/Halaman)
 │   ├── SpreadsheetTutorialDialog.html   # Buku Panduan Penggunaan Spreadsheet Interaktif
 │   ├── SttpForm.html                    # Form Input Multi-Item STTPP Berbasis Material Design 3
 │   ├── STTPn.gs                         # Engine Utama STTP 2026 (onEdit, Grouping, & Print Dispatcher)
 │   └── appsscript.json                  # Manifest Google Apps Script
-├── scripts/
+├── scripts/                             # Skrip Build, Segel Integritas & Deployment
 │   ├── seal_integrity.mjs               # Generator Segel Integritas Kriptografis SHA-256
-│   ├── sync-gas.ps1                     # Tool Interaktif Clasp Push & Watch
-│   ├── test_render_printsttp.mjs        # Pengujian Render HTML Dokumen STTPP Lokal
-│   └── test_sttp_parser.mjs             # Pengujian Parser Multiline & Penomoran STTPP
-├── scratch/
+│   └── sync-gas.ps1                     # Tool Interaktif Clasp Push & Watch
+├── tests/                               # Pengujian Otomatis Lokal (Parser VM & Render HTML)
+│   ├── test_render_mobile.mjs           # Pengujian Render HTML Halaman Upload Mobile Lokal
+│   ├── test_render_printsttp.mjs        # Pengujian Render HTML Dokumen Cetak STTPP Lokal
+│   └── test_sttp_parser.mjs             # Pengujian Parser, Skema Dinamis, Smart Chip & Penomoran (24 Suite)
+├── scratch/                             # Output Pratinjau HTML & Screenshot Uji Lokal (diabaikan Git)
+│   ├── screenshots/                     # Tangkapan Layar Uji Tata Letak Cetak
+│   ├── rendered_mobile.html             # Pratinjau Hasil Render Halaman Upload Mobile
 │   └── rendered_sttpp.html              # Pratinjau Hasil Render Dokumen 598.04/REKA/STTP/PPO/XI/2026
 ├── .clasp.json                          # Konfigurasi Clasp Script ID
 ├── .claspignore                         # Konfigurasi Berkas yang Diabaikan Clasp
+├── .gitignore                           # Konfigurasi Berkas yang Diabaikan Git
+├── jsconfig.json                        # Konfigurasi Tipe Google Apps Script untuk Editor
 ├── package.json                         # Skrip Otomasi NPM
 └── README.md                            # Dokumentasi Teknis Sistem
 ```
@@ -118,7 +137,7 @@ STTP/
 
 ---
 
-## Struktur Database Spreadsheet (Kolom A-T)
+## Struktur Database Spreadsheet (Kolom A-U)
 
 Data pada sheet **`STTP 2026`** dimulai dari **Baris 4** (Baris 1–2 adalah Header, Baris 3 adalah Nomor Indeks Kolom):
 
@@ -144,6 +163,7 @@ Data pada sheet **`STTP 2026`** dimulai dari **Baris 4** (Baris 1–2 adalah Hea
 | **R** | 18 | `TOTAL` | Center | Kolom total (opsional) |
 | **S** | 19 | `SATUAN` | Center | Satuan barang (`Pcs`, `Lbr`, `Set`, `Roll Set`, `Pack`, dll.) |
 | **T** | 20 | `KETERANGAN` | Left | Catatan tambahan (`KETERANGAN` pada cetakan) |
+| **U** | 21 | `FOTO DOKUMENTASI` | Center | Tautan foto Google Drive / Smart Chip dipisahkan `, ` (diisi kamera HP / upload layar cetak) |
 
 ---
 
@@ -172,11 +192,16 @@ Contoh (Baris 604 pada `STTP 2026`):
 | File Modul | Peran & Tanggung Jawab |
 | :--- | :--- |
 | [`Code.gs`](gas/Code.gs) | Pembuatan menu `⚡ Menu STTPP` & `⬇️ Baris Terakhir`, pengaturan Master STTPP, `IMPORTRANGE` & lookup `DataBase` / `Log Kedatangan`, serta manajemen logo `REKA INKA Group`. |
-| [`STTPn.gs`](gas/STTPn.gs) | Engine in-memory `onEdit`, deteksi skema dinamis (18/20 kolom), ekstraksi kode material inline, pemecah baris multiline, `printSttpM`, `printSttpBlank`, dan `submitSttpForm`. |
+| [`STTPn.gs`](gas/STTPn.gs) | Engine in-memory `onEdit`, deteksi skema dinamis (18/20/21 kolom), ekstraksi kode material inline, pemecah & penggabung baris multiline, `printSttpM`, `printSttpBlank`, dan `submitSttpForm`. |
+| [`Photo.gs`](gas/Photo.gs) | Engine upload foto dokumentasi ke Google Drive `Foto_STTPP/<tahun>`, token Web App (`?k=`), ekstraksi Smart Chip (`chipRuns`, `richLinkProperties`), dan pengisian Kolom U. |
 | [`FixFormat.gs`](gas/FixFormat.gs) | Utilitas migrasi `migrateAndSplitMultilineSttp` (tambah kolom `ITEM` & `KODE MATERIAL` + pecah baris `Alt+Enter`) dan `fixFormat` (perbaikan urutan item, tahun, satuan, alignment, & border). |
-| [`PrintSTTPP.html`](gas/PrintSTTPP.html) | Template HTML cetak dokumen STTPP ukuran Letter/A4 Landscape dengan kapasitas 15 baris per halaman. |
-| [`SttpForm.html`](gas/SttpForm.html) | Dialog formulir input multi-item STTPP dengan pencarian otomatis `Kode Material`. |
+| [`ClearData.gs`](gas/ClearData.gs) | Utilitas pembersihan data uji / reset foto dokumentasi Drive (`clearAllSttpPhotosOnly`, khusus Apps Script Editor). |
+| [`DummyData.gs`](gas/DummyData.gs) | Generator data uji/presentasi STTPP terstandarisasi (khusus Apps Script Editor). |
+| [`PrintSTTPP.html`](gas/PrintSTTPP.html) | Template HTML cetak dokumen STTPP ukuran A4 Landscape dengan kapasitas 15 baris per halaman, grid foto dokumentasi, dan drag-drop / `Ctrl+V` upload PC. |
+| [`SttpForm.html`](gas/SttpForm.html) | Dialog formulir input multi-item STTPP berbasis Material Design 3 dengan pencarian otomatis `Kode Material`. |
 | [`MasterSTTPP.html`](gas/MasterSTTPP.html) | Dialog pengaturan template penomoran dan nilai default STTPP. |
+| [`MobileUpload.html`](gas/MobileUpload.html) & [`MobileQrDialog.html`](gas/MobileQrDialog.html) | Web App kamera HP pekerja (`max 1600px` JPEG) serta dialog link/QR Code & fitur reset token kamera. |
+| [`SpreadsheetTutorialDialog.html`](gas/SpreadsheetTutorialDialog.html) & [`AboutDialog.html`](gas/AboutDialog.html) | Buku panduan penggunaan spreadsheet interaktif dan dialog identitas pengembang/instansi. |
 | [`About.gs`](gas/About.gs) | Verifikasi tanda tangan digital kriptografis SHA-256 (`verifyAppSignature`). |
 
 ---
@@ -190,8 +215,19 @@ npm run seal
 # 2. Unggah seluruh kode ke Google Apps Script (STTP 2026)
 npm run gas:push
 
-# 3. Jalankan pengujian parser & render pratinjau cetak lokal
+# 3. Jalankan seluruh pengujian lokal (parser + render cetak + render mobile)
+npm test
+
+# Atau jalankan masing-masing pengujian secara terpisah:
 npm run test:parser
 npm run test:render
+npm run test:mobile
 ```
+
+---
+
+## Dokumentasi Terkait
+
+- [12 Diagram Alur Sistem Lengkap (Mermaid / Obsidian)](docs/FLOW_DIAGRAM.md)
+- [Laporan Kesiapan Produksi & Checklist (`problem.md`)](problem.md)
 
